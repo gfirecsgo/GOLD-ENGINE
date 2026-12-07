@@ -19,8 +19,8 @@ public static class PositionSizer
         decimal riskBudget,
         decimal estimatedCostsPerLot)
     {
-        if (!spec.IsValid || entry <= 0 || stop <= 0 || riskBudget <= 0 ||
-            estimatedCostsPerLot < 0)
+        if (!spec.IsValid || (side != TradeSide.Buy && side != TradeSide.Sell) ||
+            entry <= 0 || stop <= 0 || riskBudget <= 0 || estimatedCostsPerLot < 0)
             return new(false, 0m, 0m, "INVALID_INPUT");
 
         // A stop on the wrong side of the entry is invalid, not merely a larger absolute distance.
