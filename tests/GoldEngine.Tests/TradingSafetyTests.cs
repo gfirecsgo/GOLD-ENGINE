@@ -99,10 +99,56 @@ public sealed class TradingSafetyTests
     public void PositionSizerRejectsWhenMinimumVolumeExceedsRiskBudget()
     {
         var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
-        var result = PositionSizer.Calculate(spec, 2000m, 1990m, 2.50m);
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 2000m, 1990m, 2.50m, 0m);
 
         Assert.False(result.CanTrade);
         Assert.Equal("MIN_VOLUME_EXCEEDS_RISK_BUDGET", result.ReasonCode);
+    }
+
+    [Fact]
+    public void PositionSizerRejectsStopOnWrongSideForBuy()
+    {
+        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
+
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 2000m, 2001m, 2.50m, 0m);
+
+        Assert.False(result.CanTrade);
+        Assert.Equal("INVALID_STOP_PRICE", result.ReasonCode);
+    }
+
+    [Fact]
+    public void PositionSizerRoundsRiskTicksUpConservatively()
+    {
+        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
+
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 2000m, 1999.995m, 1m, 0m);
+
+        Assert.True(result.CanTrade);
+        Assert.Equal(1m, result.EstimatedLoss);
+    }
+
+    [Fact]
+    public void PositionSizerAnchorsVolumeStepsAtBrokerMinimum()
+    {
+        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.015m, 0.01m);
+
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 2000m, 1999m, 2.50m, 0m);
+
+        Assert.True(result.CanTrade);
+        Assert.Equal(0.025m, result.Volume);
+        Assert.Equal(2.50m, result.EstimatedLoss);
+    }
+
+    [Fact]
+    public void PositionSizerIncludesExplicitEstimatedCosts()
+    {
+        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
+
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 2000m, 1999m, 2.50m, 10m);
+
+        Assert.True(result.CanTrade);
+        Assert.Equal(0.02m, result.Volume);
+        Assert.Equal(2.20m, result.EstimatedLoss);
     }
 
     [Fact]
