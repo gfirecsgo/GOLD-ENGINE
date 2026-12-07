@@ -1,0 +1,29 @@
+# Risk Management
+
+All values below are provisional simulation settings, not a recommendation to trade.
+
+## Provisional limits
+- Reference balance: EUR 1,000.
+- Risk budget per trade: EUR 2.50 (0.25%).
+- Daily loss ceiling: EUR 10 (1%).
+- Maximum simultaneous positions: 1.
+- Stop after 2 consecutive losses.
+- No martingale, grid escalation, or loss-recovery sizing.
+- Daily loss includes realized and unrealized P/L and trading costs.
+
+## Sizing requirements
+Sizing must use actual broker metadata: contract size, tick size, tick value, minimum volume, volume step, stop distance, account currency conversion, spread, commission, slippage, margin, stop level, and freeze level.
+
+If minimum tradable volume exceeds the configured risk budget, the engine must reject the trade.
+
+## Pre-trade checks
+- Market data is fresh and valid.
+- Symbol/session is tradable.
+- Stop distance is valid.
+- Worst-case loss including costs is within budget.
+- Margin and exposure limits pass.
+- Daily and consecutive-loss limits pass.
+- No duplicate/conflicting position exists.
+
+## Kill switch
+The simulation kill switch blocks new simulated intents. It is not represented as a live-account emergency control.
