@@ -98,8 +98,7 @@ public sealed class TradingSafetyTests
     [Fact]
     public void PositionSizerRejectsWhenMinimumVolumeExceedsRiskBudget()
     {
-        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
-        var result = PositionSizer.Calculate(spec, 2000m, 1990m, 2.50m);
+        var result = PositionSizer.Calculate(TestData.Spec(), TradeSide.Buy, 2000m, 1990m, 2.50m);
 
         Assert.False(result.CanTrade);
         Assert.Equal("MIN_VOLUME_EXCEEDS_RISK_BUDGET", result.ReasonCode);

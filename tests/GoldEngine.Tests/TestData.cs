@@ -16,7 +16,8 @@ internal static class TestData
         decimal tickValue = 1m,
         decimal minimumVolume = 0.01m,
         decimal volumeStep = 0.01m) =>
-        new("TEST.SYM", contractSize, tickSize, tickValue, minimumVolume, volumeStep);
+        new("TEST.SYM", contractSize, tickSize, tickValue, minimumVolume, volumeStep,
+            AccountCurrency: "ACC");
 
     public static TradeIntent Intent(
         TradeSide side = TradeSide.Buy,
