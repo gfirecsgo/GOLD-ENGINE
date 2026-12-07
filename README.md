@@ -27,4 +27,4 @@ Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.N
 This repository starts with architecture and rule documentation. No profitable performance is claimed. Strategy fidelity is incomplete until all ambiguous Fimathe rules are confirmed against the user's primary course materials and chart examples.
 
 ## Build
-The initial .NET 10 solution scaffold is now present. Fimathe evaluation intentionally fails closed while exact entry and Costurada rules remain unvalidated. StockSharp package references and MT5 connectivity are deferred until connector licensing, package versions, and read-only behavior are verified.
+The initial .NET 10 solution scaffold is present, including separate Fimathe and Costurada engines, a risk guard, a simulation executor, a read-only MT5 adapter contract, and an xUnit test project. Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. StockSharp package references and live MT5 connectivity are deferred until connector licensing, package versions, and read-only behavior are verified. Build/test execution has not yet been run in this environment.
