@@ -4,6 +4,7 @@ using GoldEngine.Execution;
 using GoldEngine.Fimathe;
 using GoldEngine.MarketData;
 using GoldEngine.Risk;
+using Xunit;
 
 namespace GoldEngine.Tests;
 
