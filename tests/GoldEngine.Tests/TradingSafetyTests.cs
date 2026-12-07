@@ -107,6 +107,17 @@ public sealed class TradingSafetyTests
     }
 
     [Fact]
+    public void PositionSizerRejectsUnknownTradeSide()
+    {
+        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
+
+        var result = PositionSizer.Calculate(spec, (TradeSide)99, 2000m, 1990m, 2.50m, 0m);
+
+        Assert.False(result.CanTrade);
+        Assert.Equal("INVALID_INPUT", result.ReasonCode);
+    }
+
+    [Fact]
     public void PositionSizerRejectsStopOnWrongSideForBuy()
     {
         var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
