@@ -83,3 +83,20 @@ A candle's high/low does not reveal the order in which prices traded within the 
 - Costurada remains Pending / fail-closed by default.
 - Stop reversal and Martingale remain experimental, isolated simulation components; they are not implicitly activated by this runner.
 - Synthetic unit-test candles use TEST.SYM and synthetic specifications, not broker values.
+
+
+## Simulated trade lifecycle
+
+The `GoldEngine.Backtesting` project composes the historical runner with `SimulationExecutor`, quote-based `PositionRules`, and `SimulatedTradeLedger`.
+
+- One position at a time; pyramiding and simultaneous positions are rejected.
+- Entry requires an `Approved` event with an explicit intent, broker-aligned prices and volume, valid stop/target direction, and a session label supplied by the caller.
+- Entry and exit fills use the explicit quote snapshot and configured slippage ticks / commission-per-lot through `SimulationExecutor`.
+- Long exits are evaluated against Bid; short exits against Ask. A stop or target is detected only when the supplied quote snapshot reaches the level. This does not claim that no crossing occurred between snapshots.
+- The entry timestamp is never used to evaluate an exit. A position still open at end-of-data is returned as open; it is not force-closed or marked to market.
+- Realized gross PnL uses actual simulated fill prices and broker tick size/value/volume. The quote-side spread and configured slippage are therefore already reflected in fill prices; `SpreadCost` and `SlippageCost` are zero to prevent double counting. Explicit entry and exit commissions are summed into `CommissionCost`.
+- Swap, other fees, currency conversion, financing, and session classification are not inferred. Swap/other fees remain zero; the caller must supply a session label.
+- The lifecycle does not size positions, approve strategy signals, activate Martingale/reversal, or bypass the caller's risk gate. An Approved event is treated as an already-authorized simulation intent, not as proof of strategy quality.
+- The lifecycle is simulation-only. It has no MT5 transaction interface and cannot submit live orders.
+
+This quote-snapshot lifecycle is deliberately different from OHLC stop/target evaluation. It avoids fabricating intrabar order but only observes the timestamps for which explicit Bid/Ask quotes are supplied. For tick-accurate research, supply a tick/quote series at the required granularity.
