@@ -119,14 +119,14 @@ public sealed class FimatheAnalyzerTests
     [Fact]
     public void StrategyServiceRejectsNullContext()
     {
-        var service = new StrategyDecisionService(new FimatheAnalyzer());
+        var service = TestData.CreateStrategyService();
         Assert.Throws<ArgumentNullException>(() => service.Evaluate(null!));
     }
 
     [Fact]
     public void StrategyServiceFailsClosed()
     {
-        var service = new StrategyDecisionService(new FimatheAnalyzer());
+        var service = TestData.CreateStrategyService();
         Assert.Equal(DecisionStatus.NoTrade, service.Evaluate(Context()).Status);
     }
 }

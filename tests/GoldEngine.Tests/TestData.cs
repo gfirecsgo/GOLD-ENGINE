@@ -1,4 +1,6 @@
 using GoldEngine.Core;
+using GoldEngine.Fimathe;
+using GoldEngine.Strategy;
 
 namespace GoldEngine.Tests;
 
@@ -30,4 +32,19 @@ internal static class TestData
         decimal open = 100m, decimal high = 101m, decimal low = 99m, decimal close = 100.5m,
         decimal volume = 1m, DateTimeOffset? time = null) =>
         new(time ?? T0, open, high, low, close, volume);
+
+    public static StrategyDecisionService CreateStrategyService(
+        IDecisionAuditLog? auditLog = null,
+        string configurationVersion = "TEST-CONFIG",
+        DateTimeOffset? utcNow = null) =>
+        new(
+            new FimatheAnalyzer(),
+            auditLog ?? new InMemoryDecisionAuditLog(),
+            new FixedTimeProvider(utcNow ?? T0),
+            configurationVersion);
+}
+
+internal sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => utcNow;
 }

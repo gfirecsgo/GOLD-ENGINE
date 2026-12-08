@@ -31,8 +31,6 @@ public sealed class CosturadaEngineTests
 
     private static CosturadaEngine Confirmed() => new(Sym, CosturadaRuleStatus.ConfirmedByOwner);
 
-    // --- construction and stop recording (C-3a) ----------------------------
-
     [Fact]
     public void NewEngineIsIdleAndPendingByDefault()
     {
@@ -85,8 +83,6 @@ public sealed class CosturadaEngineTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Confirmed().OnStopHit(stop));
     }
 
-    // --- second stop (C-7, pending rule) -----------------------------------
-
     [Fact]
     public void SecondStopBlocksInsteadOfOverwriting()
     {
@@ -115,8 +111,6 @@ public sealed class CosturadaEngineTests
         Assert.Empty(engine.RecordedStops);
         Assert.Equal("COSTURADA_NO_PRIOR_STOP", engine.Evaluate(Candidate(TradeSide.Sell)).ReasonCode);
     }
-
-    // --- gates (C-3, C-4) --------------------------------------------------
 
     [Fact]
     public void NoPriorStopIsRejected()
@@ -183,7 +177,7 @@ public sealed class CosturadaEngineTests
     public static TheoryData<bool, bool, bool> GateCombinations()
     {
         var data = new TheoryData<bool, bool, bool>();
-        for (var i = 0; i < 7; i++) // every combination except all-true
+        for (var i = 0; i < 7; i++)
             data.Add((i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
         return data;
     }
@@ -256,22 +250,23 @@ public sealed class CosturadaRiskIntegrationTests
     [Fact]
     public void EligibleAndRiskApprovedGivesSimulatedIntent()
     {
-        var decision = StrategyDecisionService.EvaluateCosturada(
+        var decision = CreateStrategyService().EvaluateCosturada(
             EngineAfterBuyStop(), CosturadaEngineTests.Candidate(TradeSide.Sell),
-            Limits, CleanDay, SellRequest(), T0);
+            Limits, CleanDay, SellRequest());
 
         Assert.Equal(DecisionStatus.Approved, decision.Status);
         Assert.Equal(TradeSide.Sell, decision.Intent!.Side);
         Assert.Equal(0.02m, decision.Intent.Volume);
         Assert.Equal("COSTURADA", decision.Intent.StrategyRule);
+        Assert.Equal(T0, decision.Intent.CreatedAt);
     }
 
     [Fact]
     public void EligibleButRiskRejectedIsNoTrade()
     {
-        var decision = StrategyDecisionService.EvaluateCosturada(
+        var decision = CreateStrategyService().EvaluateCosturada(
             EngineAfterBuyStop(), CosturadaEngineTests.Candidate(TradeSide.Sell),
-            Limits, CleanDay with { ConsecutiveLosses = 2 }, SellRequest(), T0);
+            Limits, CleanDay with { ConsecutiveLosses = 2 }, SellRequest());
 
         Assert.Equal(DecisionStatus.NoTrade, decision.Status);
         Assert.Equal("RISK_CONSECUTIVE_LOSS_LIMIT", decision.ReasonCode);
@@ -282,9 +277,9 @@ public sealed class CosturadaRiskIntegrationTests
     public void RiskRequestForWrongSideIsNoTrade()
     {
         var request = SellRequest() with { Side = TradeSide.Buy, Stop = 99m };
-        var decision = StrategyDecisionService.EvaluateCosturada(
+        var decision = CreateStrategyService().EvaluateCosturada(
             EngineAfterBuyStop(), CosturadaEngineTests.Candidate(TradeSide.Sell),
-            Limits, CleanDay, request, T0);
+            Limits, CleanDay, request);
 
         Assert.Equal("COSTURADA_RISK_REQUEST_MISMATCH", decision.ReasonCode);
     }
@@ -295,8 +290,8 @@ public sealed class CosturadaRiskIntegrationTests
         var engine = new CosturadaEngine("TEST.SYM");
         engine.OnStopHit(CosturadaEngineTests.Stop(TradeSide.Buy));
 
-        var decision = StrategyDecisionService.EvaluateCosturada(
-            engine, CosturadaEngineTests.Candidate(TradeSide.Sell), Limits, CleanDay, SellRequest(), T0);
+        var decision = CreateStrategyService().EvaluateCosturada(
+            engine, CosturadaEngineTests.Candidate(TradeSide.Sell), Limits, CleanDay, SellRequest());
 
         Assert.Equal(DecisionStatus.NoTrade, decision.Status);
         Assert.Equal("COSTURADA_RULES_PENDING", decision.ReasonCode);
@@ -306,9 +301,9 @@ public sealed class CosturadaRiskIntegrationTests
     public void StopHitNeverChangesNextTradeSize()
     {
         var before = PreTradeRisk.Evaluate(Limits, CleanDay, SellRequest());
-        var decision = StrategyDecisionService.EvaluateCosturada(
+        var decision = CreateStrategyService().EvaluateCosturada(
             EngineAfterBuyStop(), CosturadaEngineTests.Candidate(TradeSide.Sell),
-            Limits, CleanDay with { RealizedDailyPnl = -2m, ConsecutiveLosses = 1 }, SellRequest(), T0);
+            Limits, CleanDay with { RealizedDailyPnl = -2m, ConsecutiveLosses = 1 }, SellRequest());
 
         Assert.Equal(before.Volume, decision.Intent!.Volume);
     }
