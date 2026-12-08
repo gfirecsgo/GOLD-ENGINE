@@ -36,6 +36,7 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/FIMATHE_VERSION_MATRIX.md: separation of Classic CR/ZN, Cycle Theory, PCM M5, CA/C1/C2 and management families.
 - docs/PCM_M5_XAUUSD_RESEARCH.md: preliminary PCM M5/XAUUSD evidence register, open questions and acceptance criteria.
 - docs/PCM_M5_SOURCE_COMPARISON.md: distinction between creator material, independent XAUUSD examples, legacy CR/ZN lessons and third-party MT5 tools.
+- docs/FIMATHE_CORE_AND_CYCLE_RESEARCH.md: evidence review of Classic CR/ZN, macro-to-micro, Cycle Theory, PCM M5, management and Costurada.
 
 ## Build and test
 
@@ -43,4 +44,4 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
     dotnet build GOLD-ENGINE.slnx -c Release
     dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 12 passed CI with zero build warnings, zero build errors, and 328 passing tests.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 13 is the current documentation research baseline; its CI completed successfully with the existing 328-test suite. Step 14 adds documentation only and does not change runtime behaviour.
