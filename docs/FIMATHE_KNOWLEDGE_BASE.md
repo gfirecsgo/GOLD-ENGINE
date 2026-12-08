@@ -89,7 +89,7 @@ Every item below has a status:
 
 ## 2. Comparison with the current code
 
-Code state: branch `feat/pre-trade-risk-gate` (PR #5).
+Code state: branch `feat/pre-trade-risk-gate` (PR #5), before the fixes listed below.
 
 | Rule | Code today | Verdict |
 |---|---|---|
@@ -127,6 +127,17 @@ Code state: branch `feat/pre-trade-risk-gate` (PR #5).
 7. **`NeutralZoneConfirmed` name is ambiguous (ZN-1).**
 
 None of these needs a new Fimathe rule. All fixes make the engine stricter.
+
+### Status after `fix/costurada-fail-closed`
+| # | Fix |
+|---|---|
+| 1 | Costurada needs an `Approved` Fimathe decision for the opposite side (`COSTURADA_FIMATHE_NOT_APPROVED`) and fails closed while `CosturadaRuleStatus.Pending` (`COSTURADA_RULES_PENDING`, the default). `FimatheContext.CosturadaRuleValidated` removed. |
+| 2 | Second stop → state `Blocked`, `COSTURADA_SECOND_STOP_UNRESOLVED`; both stops kept; `Reset()` clears. |
+| 3 | Split into `ClosedCandleConfirmed` (`COSTURADA_CANDLE_NOT_CLOSED`) and `NeutralZoneBreakoutConfirmed` (`COSTURADA_ZN_NOT_BROKEN`). |
+| 4 | `StrategyDecisionService.EvaluateCosturada` = Costurada eligibility **and** `PreTradeRisk`; either failure → `NoTrade`. |
+| 5 | `StopEvent(Symbol, Side, StopPrice, Time)`; one engine per symbol; candle close time recorded. Stop → candle order (C-5) recorded, not enforced. |
+| 6 | `FimatheContext` gains `PriceLevelConditionValidated`, `ClosedCandleBreakoutConfirmed`, `PullbackRequirementSatisfied`, each with its own reason code. |
+| 7 | `NeutralZoneConfirmed` renamed `PriceInsideNeutralZone`. |
 
 ---
 

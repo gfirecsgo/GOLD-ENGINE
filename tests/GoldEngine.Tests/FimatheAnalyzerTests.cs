@@ -8,22 +8,24 @@ public sealed class FimatheAnalyzerTests
 {
     private static readonly ReferenceChannel ValidChannel = new(2000m, 2010m);
 
+    // Defaults: every input present, price outside the ZN.
     private static FimatheContext Context(
         ReferenceChannel? channel = null,
-        bool neutralZone = false,
         bool trend = true,
-        bool entry = true,
-        bool costurada = true) =>
-        new(channel ?? ValidChannel, neutralZone, trend, entry, costurada);
+        bool insideZn = false,
+        bool level = true,
+        bool closedBreakout = true,
+        bool pullback = true,
+        bool entry = true) =>
+        new(channel ?? ValidChannel, trend, insideZn, level, closedBreakout, pullback, entry);
+
+    private static string Reason(FimatheContext context) => new FimatheAnalyzer().Evaluate(context).ReasonCode;
 
     [Fact]
     public void NullChannelIsRejected()
     {
-        var decision = new FimatheAnalyzer().Evaluate(
-            new FimatheContext(null, false, true, true, true));
-
-        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
-        Assert.Equal("FIMATHE_CHANNEL_UNDEFINED", decision.ReasonCode);
+        Assert.Equal("FIMATHE_CHANNEL_UNDEFINED",
+            Reason(new FimatheContext(null, true, false, true, true, true, true)));
     }
 
     [Theory]
@@ -33,28 +35,52 @@ public sealed class FimatheAnalyzerTests
     [InlineData(-5, 10)]
     public void InvalidChannelIsRejected(decimal low, decimal high)
     {
-        var decision = new FimatheAnalyzer().Evaluate(Context(new ReferenceChannel(low, high)));
+        Assert.Equal("FIMATHE_CHANNEL_UNDEFINED", Reason(Context(new ReferenceChannel(low, high))));
+    }
 
+    [Fact]
+    public void UnconfirmedTrendIsRejected() =>
+        Assert.Equal("FIMATHE_TREND_UNCONFIRMED", Reason(Context(trend: false)));
+
+    [Fact]
+    public void PriceInsideNeutralZoneIsRejected() =>
+        Assert.Equal("FIMATHE_NEUTRAL_ZONE", Reason(Context(insideZn: true)));
+
+    [Fact]
+    public void MissingLevelConditionIsRejected() =>
+        Assert.Equal("FIMATHE_LEVEL_CONDITION_MISSING", Reason(Context(level: false)));
+
+    [Fact]
+    public void BreakoutWithoutClosedCandleIsRejected() =>
+        Assert.Equal("FIMATHE_BREAKOUT_NOT_CONFIRMED", Reason(Context(closedBreakout: false)));
+
+    [Fact]
+    public void MissingPullbackIsRejected() =>
+        Assert.Equal("FIMATHE_PULLBACK_MISSING", Reason(Context(pullback: false)));
+
+    [Fact]
+    public void UnvalidatedEntryRuleIsRejected() =>
+        Assert.Equal("FIMATHE_RULES_UNVALIDATED", Reason(Context(entry: false)));
+
+    [Fact]
+    public void PriceInsideNeutralZoneWithEverythingElseTrueIsNoTrade()
+    {
+        // ZN-1/ZN-2: being in the ZN never opens a trade.
+        var decision = new FimatheAnalyzer().Evaluate(Context(insideZn: true));
         Assert.Equal(DecisionStatus.NoTrade, decision.Status);
-        Assert.Equal("FIMATHE_CHANNEL_UNDEFINED", decision.ReasonCode);
     }
 
     [Fact]
-    public void UnconfirmedTrendIsRejected()
+    public void IsolatedClosedCandleBreakoutIsNoTrade()
     {
-        var decision = new FimatheAnalyzer().Evaluate(Context(trend: false));
-        Assert.Equal("FIMATHE_TREND_UNCONFIRMED", decision.ReasonCode);
+        // E-2: a breakout alone never authorises an entry.
+        var decision = new FimatheAnalyzer().Evaluate(
+            Context(trend: false, level: false, pullback: false, entry: false));
+        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
     }
 
     [Fact]
-    public void PriceInsideNeutralZoneIsRejected()
-    {
-        var decision = new FimatheAnalyzer().Evaluate(Context(neutralZone: true));
-        Assert.Equal("FIMATHE_NEUTRAL_ZONE", decision.ReasonCode);
-    }
-
-    [Fact]
-    public void AllFlagsTrueStillReturnsNoTrade()
+    public void AllInputsTrueStillReturnsNoTrade()
     {
         var decision = new FimatheAnalyzer().Evaluate(Context());
 
@@ -63,26 +89,31 @@ public sealed class FimatheAnalyzerTests
         Assert.Null(decision.Intent);
     }
 
-    public static TheoryData<bool, bool, bool, bool, bool> AllFlagCombinations()
+    public static TheoryData<int> AllInputCombinations()
     {
-        var data = new TheoryData<bool, bool, bool, bool, bool>();
-        for (var i = 0; i < 32; i++)
-            data.Add((i & 1) != 0, (i & 2) != 0, (i & 4) != 0, (i & 8) != 0, (i & 16) != 0);
+        var data = new TheoryData<int>();
+        for (var i = 0; i < 128; i++) data.Add(i);
         return data;
     }
 
     [Theory]
-    [MemberData(nameof(AllFlagCombinations))]
-    public void NoInputCombinationProducesATradableDecision(
-        bool hasChannel, bool neutralZone, bool trend, bool entry, bool costurada)
+    [MemberData(nameof(AllInputCombinations))]
+    public void NoInputCombinationProducesATradableDecision(int bits)
     {
-        var context = new FimatheContext(
-            hasChannel ? ValidChannel : null, neutralZone, trend, entry, costurada);
+        bool B(int n) => (bits & (1 << n)) != 0;
+        foreach (var channel in new[] { ValidChannel, null })
+        {
+            var decision = new FimatheAnalyzer().Evaluate(
+                new FimatheContext(channel, B(0), B(1), B(2), B(3), B(4), B(5)));
+            Assert.Equal(DecisionStatus.NoTrade, decision.Status);
+            Assert.Null(decision.Intent);
+        }
+    }
 
-        var decision = new FimatheAnalyzer().Evaluate(context);
-
-        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
-        Assert.Null(decision.Intent);
+    [Fact]
+    public void AnalyzerRejectsNullContext()
+    {
+        Assert.Throws<ArgumentNullException>(() => new FimatheAnalyzer().Evaluate(null!));
     }
 
     [Fact]
@@ -96,14 +127,6 @@ public sealed class FimatheAnalyzerTests
     public void StrategyServiceFailsClosed()
     {
         var service = new StrategyDecisionService(new FimatheAnalyzer());
-        var decision = service.Evaluate(Context());
-
-        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
-    }
-
-    [Fact(Skip = "Known gap (audit): analyzer throws NullReferenceException instead of ArgumentNullException.")]
-    public void AnalyzerRejectsNullContext()
-    {
-        Assert.Throws<ArgumentNullException>(() => new FimatheAnalyzer().Evaluate(null!));
+        Assert.Equal(DecisionStatus.NoTrade, service.Evaluate(Context()).Status);
     }
 }
