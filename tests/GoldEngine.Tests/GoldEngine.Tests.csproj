@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/GoldEngine.Fimathe/GoldEngine.Fimathe.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Risk/GoldEngine.Risk.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Execution/GoldEngine.Execution.csproj" />
+    <ProjectReference Include="../../src/GoldEngine.Accounting/GoldEngine.Accounting.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Costurada/GoldEngine.Costurada.csproj" />
     <ProjectReference Include="../../src/GoldEngine.PositionManager/GoldEngine.PositionManager.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Strategy/GoldEngine.Strategy.csproj" />

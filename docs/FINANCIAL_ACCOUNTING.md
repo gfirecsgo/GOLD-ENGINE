@@ -1,0 +1,25 @@
+# Simulated financial accounting
+
+`GoldEngine.Accounting` records completed simulated trades and aggregates realized results. It has no dependency on the strategy engines, MT5, or broker services.
+
+## Input and cost semantics
+
+- The caller supplies gross PnL in account currency. No price-times-contract calculation, FX conversion, margin model, or broker fee schedule is inferred.
+- Spread, commission, slippage, swap, and other fees are explicit non-negative monetary costs in the same currency. Net PnL is gross PnL minus all costs.
+- Entry/exit prices are retained as decimal audit data; they do not produce PnL. Entry and exit timestamps, session label, and exit reason are supplied by the caller.
+- A session label is required and is never inferred from a timezone or market calendar. Duration is exit time minus entry time; zero duration is valid.
+- Invalid IDs, symbols, sides, times, prices, costs, session labels, and exit reasons are rejected. Duplicate trade IDs are rejected in reports.
+
+## Report semantics
+
+- Reports sort by exit timestamp, then ordinal trade ID for ties. Drawdown and losing streaks use this stable order.
+- Profit Factor is winning net PnL divided by the absolute sum of losing net PnL. It is null with zero trades or no losing trades; it is zero when there are losses and no wins.
+- Win rate is positive-net trades divided by all closed trades; breakeven trades count in the denominator and are not wins or losses. Expectancy is average net PnL across all closed trades.
+- Drawdown is computed from cumulative realized net PnL starting at zero. Absolute maximum drawdown is the largest prior peak-to-subsequent-trough decline. Percentage drawdown divides each decline by its prior positive peak; it is null if no positive peak exists.
+- A losing streak counts consecutive negative-net trades; a breakeven or winning trade resets it.
+- With zero trades, totals and drawdown are zero, streak is zero, and ratio/average metrics (profit factor, win rate, expectancy, percentage drawdown) are null.
+- Session summaries apply the same definitions within each explicitly supplied label, in ordinal label order.
+
+## JSON Lines
+
+`JsonlTradeStore` writes one UTF-8 JSON object per line using `System.Text.Json` and reads records strictly. Blank, malformed, or invalid records cause a `FormatException` with the line number; records are not silently skipped.
