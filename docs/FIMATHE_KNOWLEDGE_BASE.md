@@ -179,3 +179,21 @@ Already covered tests are marked ✅. Proposed tests are marked ➕. Pending rul
 9. Methodology trading hours for XAUUSD.
 
 Each answer must come with: plain-language rule, at least one chart example, and owner approval before any code change.
+
+
+---
+
+## 5. Public-source research update (2026-12-08)
+
+A separate evidence register was added at [FIMATHE_PUBLIC_RESEARCH.md](FIMATHE_PUBLIC_RESEARCH.md). It studies publicly accessible videos from the creator's verified YouTube channel, the creator's official Telegram posts, third-party transcripts, and clearly labeled secondary manuals.
+
+Important confirmed refinements from that research:
+- The creator's examples use higher-timeframe context (weekly in the Forex examples) with M15 execution; M1 is described as advanced. This is not a universal timeframe mandate.
+- In the demonstrated downtrend M15 example, the CR starts from a relevant low/support and is completed with a resistance/top. Both body and wick anchors are accepted in that example.
+- The CR width is selected contextually; a fixed universal number of points is explicitly discouraged.
+- The projected CR is used to identify a ZN in the demonstrated example, but automatic ZN geometry and a universal projection direction remain unresolved.
+- Macro levels inform M15 context and target planning.
+- The public cycle-theory framework (opening channel, cycle 1, subsequent projected cycles) is a distinct strategy family and must not be silently merged into CR/ZN entry logic.
+- The robot manual describes Surfada, Dedinho and a Costurada trigger, but those settings remain robot-specific evidence and are not promoted to universal method rules.
+
+The research update does **not** change the executable rule status: Fimathe entry logic and Costurada remain fail-closed pending full chart-level reconstruction and version approval. No new trading signals were enabled.
