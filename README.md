@@ -39,7 +39,7 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/FIMATHE_CORE_AND_CYCLE_RESEARCH.md: evidence review of Classic CR/ZN, macro-to-micro, Cycle Theory, PCM M5, management and Costurada.
 - docs/CYCLE_THEORY_TRANSCRIPT_REVIEW.md: detailed review of the creator-attributed Cycle Theory transcript and its separation from PCM M5 and Costurada.
 - docs/PCM_M5_CREATOR_LESSON_REVIEW_QUEUE.md: creator PCM M5 lesson inventory, source-quality limits, prioritized review queue and acceptance criteria.
-- docs/PCM_M5_CREATOR_DIRECT_VIDEO_LINKS.md: direct creator YouTube links for M5 channel size, four-candle timing, stop placement, Surfada and zero-to-zero; link discovery only, not validated rules.\n- docs/PCM_OPENING_CHANNEL_TIME_SCOPE_RESEARCH.md: primary creator video on whether the four-candle PCM opening channel works all day; transcript/chart review remains pending.
+- docs/PCM_M5_CREATOR_DIRECT_VIDEO_LINKS.md: direct creator YouTube links for M5 channel size, four-candle timing, stop placement, Surfada and zero-to-zero; link discovery only, not validated rules.\n- docs/PCM_OPENING_CHANNEL_TIME_SCOPE_RESEARCH.md: primary creator video on whether the four-candle PCM opening channel works all day; transcript/chart review remains pending.\n- docs/THIRD_PARTY_PCM_IMPLEMENTATION_COMPARISON.md: records a third-party EA's PCM reset/re-entry claims and keeps them separate from unverified creator rules.
 
 ## Build and test
 
@@ -47,4 +47,4 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
     dotnet build GOLD-ENGINE.slnx -c Release
     dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 14 is the current documentation research baseline; its CI passed. Steps 15–18 add source-review documentation only and do not change runtime behaviour.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 14 is the current documentation research baseline; its CI passed. Steps 15–19 add source-review documentation only and do not change runtime behaviour.
