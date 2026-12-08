@@ -12,7 +12,7 @@ public sealed class TradingSafetyTests
     [Fact]
     public void InvalidCandleIsRejected()
     {
-        var candle = new Candle(DateTimeOffset.UtcNow, 100m, 95m, 98m, 97m, 1m);
+        var candle = new Candle(TestData.T0, 100m, 95m, 98m, 97m, 1m);
         Assert.False(CandleValidation.IsUsable(candle));
     }
 
@@ -63,7 +63,7 @@ public sealed class TradingSafetyTests
     [Fact]
     public void CosturadaFailsClosedWhileRulesArePending()
     {
-        var engine = new CosturadaEngine("TEST.SYM"); // default: Pending
+        var engine = new CosturadaEngine("TEST.SYM");
         engine.OnStopHit(new StopEvent("TEST.SYM", TradeSide.Buy, 99m, TestData.T0));
 
         var result = engine.Evaluate(CosturadaEngineTests.Candidate(TradeSide.Sell));
@@ -98,12 +98,14 @@ public sealed class TradingSafetyTests
     {
         var executor = new SimulationExecutor();
         var intent = new TradeIntent(
-            "XAUUSD", TradeSide.Buy, 2000m, 1995m, null, 0.01m,
-            DateTimeOffset.UtcNow, "TEST", "Unit test simulated intent.");
+            "TEST.SYM", TradeSide.Buy, 100m, 99m, null, 0.01m,
+            TestData.T0, "TEST", "Unit test simulated intent.");
 
-        var fill = executor.Fill(intent, 0.20m, DateTimeOffset.UtcNow);
+        var fill = executor.Fill(
+            intent, TestData.Spec(), 99.99m, 100.01m,
+            2m, 0m, TestData.T0, ExecutionMode.Backtest);
 
-        Assert.Equal(2000.20m, fill.FillPrice);
-        Assert.Equal("SIMULATION", fill.ExecutionMode);
+        Assert.Equal(100.03m, fill.FillPrice);
+        Assert.Equal(ExecutionMode.Backtest, fill.Mode);
     }
 }
