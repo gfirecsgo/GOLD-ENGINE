@@ -129,7 +129,7 @@ public sealed class HistoricalTradeLifecycle
                     if (open is not null)
                         throw new InvalidOperationException("Pyramiding and multiple simultaneous positions are not supported.");
 
-                    ValidateIntent(backtestEvent.Intent, spec);
+                    ValidateIntent(backtestEvent.Intent, spec, quote);
 
                     var entryFill = _executor.Fill(
                         backtestEvent.Intent, spec, quote.Bid, quote.Ask,
@@ -165,7 +165,7 @@ public sealed class HistoricalTradeLifecycle
             ledger.CreateReport());
     }
 
-    private static void ValidateIntent(TradeIntent intent, InstrumentSpecification specification)
+    private static void ValidateIntent(TradeIntent intent, InstrumentSpecification specification, HistoricalQuote quote)
     {
         if (!string.Equals(intent.Symbol, specification.Symbol, StringComparison.Ordinal))
             throw new InvalidDataException("Intent symbol does not match the instrument specification.");
@@ -185,6 +185,16 @@ public sealed class HistoricalTradeLifecycle
             : intent.StopPrice > intent.EntryPrice;
         if (!validStop)
             throw new InvalidDataException("Intent stop must be on the losing side of the requested entry.");
+        if (specification.StopsLevelDistance is { } minimumDistance &&
+            Math.Abs(intent.EntryPrice - intent.StopPrice) < minimumDistance)
+            throw new InvalidDataException("Intent stop is inside the broker stops level.");
+
+        var executableExitQuote = intent.Side == TradeSide.Buy ? quote.Bid : quote.Ask;
+        var stopAlreadyTouched = intent.Side == TradeSide.Buy
+            ? executableExitQuote <= intent.StopPrice
+            : executableExitQuote >= intent.StopPrice;
+        if (stopAlreadyTouched)
+            throw new InvalidDataException("The executable quote has already reached the proposed stop.");
 
         if (intent.TargetPrice is { } targetPrice)
         {
@@ -193,6 +203,12 @@ public sealed class HistoricalTradeLifecycle
                 : targetPrice < intent.EntryPrice;
             if (!validTarget)
                 throw new InvalidDataException("Intent target must be on the profitable side of the requested entry.");
+
+            var targetAlreadyTouched = intent.Side == TradeSide.Buy
+                ? executableExitQuote >= targetPrice
+                : executableExitQuote <= targetPrice;
+            if (targetAlreadyTouched)
+                throw new InvalidDataException("The executable quote has already reached the proposed target.");
         }
     }
 
