@@ -84,6 +84,47 @@ public static class PositionRules
         return null;
     }
 
+    /// <summary>
+    /// Evaluates exits using an explicit executable quote snapshot. Long positions
+    /// close against Bid; short positions close against Ask. This avoids inferring
+    /// intrabar order from OHLC, but only detects levels reached at the supplied
+    /// quote timestamp.
+    /// </summary>
+    public static PositionExit? EvaluateQuoteExit(
+        PositionState position,
+        decimal bid,
+        decimal ask,
+        DateTimeOffset quoteTime)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+
+        if (!position.IsOpen || quoteTime <= position.OpenedAt)
+            return null;
+        if (bid <= 0m || ask <= 0m || ask < bid)
+            throw new ArgumentOutOfRangeException(nameof(bid), "Quote requires positive Bid and Ask with Ask >= Bid.");
+
+        var executableExitPrice = position.Side == TradeSide.Buy ? bid : ask;
+        var stopTouched = position.Side == TradeSide.Buy
+            ? executableExitPrice <= position.StopPrice
+            : executableExitPrice >= position.StopPrice;
+
+        if (stopTouched)
+            return new PositionExit(position.Symbol, position.Side, PositionExitReason.StopLoss,
+                executableExitPrice, quoteTime);
+
+        if (position.TargetPrice is { } target)
+        {
+            var targetTouched = position.Side == TradeSide.Buy
+                ? executableExitPrice >= target
+                : executableExitPrice <= target;
+            if (targetTouched)
+                return new PositionExit(position.Symbol, position.Side, PositionExitReason.TakeProfit,
+                    executableExitPrice, quoteTime);
+        }
+
+        return null;
+    }
+
     private static bool IsStopTouched(PositionState position, Candle candle) =>
         position.Side == TradeSide.Buy
             ? candle.Low <= position.StopPrice
