@@ -9,6 +9,7 @@ using GoldEngine.Backtesting;
 using GoldEngine.PositionManager;
 using GoldEngine.Risk;
 using GoldEngine.Strategy;
+using GoldEngine.Accounting;
 
 namespace GoldEngine.Tests;
 
@@ -34,6 +35,7 @@ public sealed class ArchitectureSafetyTests
         typeof(StrategyDecisionService).Assembly,
         typeof(RiskGuard).Assembly,
         typeof(SimulationExecutor).Assembly,
+        typeof(SimulatedTradeCalculator).Assembly,
         typeof(FinancialBacktestRunner).Assembly,
         typeof(PositionRules).Assembly,
         typeof(IReadOnlyMt5Adapter).Assembly,

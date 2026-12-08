@@ -1,5 +1,6 @@
 using GoldEngine.Accounting;
 using GoldEngine.Core;
+using GoldEngine.Execution;
 
 namespace GoldEngine.Tests;
 
@@ -27,6 +28,46 @@ public sealed class FinancialAccountingTests
 
         Assert.Equal(6m, trade.NetPnl);
         Assert.Equal(TimeSpan.FromMinutes(90), trade.Duration);
+    }
+
+    [Fact]
+    public void CalculatorUsesMidpointGrossAndSeparatesSpreadSlippageAndCommission()
+    {
+        var entry = new SimulatedFill("TEST.SYM", TradeSide.Buy, 100m, 100.01m, 100.02m,
+            2m, 0.02m, 1m, 0.50m, T0, ExecutionMode.Backtest);
+        var exit = new SimulatedFill("TEST.SYM", TradeSide.Sell, 100m, 100.08m, 100.06m,
+            2m, 0.04m, 2m, 0.50m, T0.AddMinutes(5), ExecutionMode.Backtest);
+
+        var trade = SimulatedTradeCalculator.CreateClosedTrade(
+            "calculated", entry, exit, TestData.Spec(), "session-a", "stop",
+            swapCost: 0.25m, otherFees: 0.75m);
+
+        Assert.Equal(20m, trade.GrossPnl);
+        Assert.Equal(6m, trade.SpreadCost);
+        Assert.Equal(1m, trade.CommissionCost);
+        Assert.Equal(6m, trade.SlippageCost);
+        Assert.Equal(0.25m, trade.SwapCost);
+        Assert.Equal(0.75m, trade.OtherFees);
+        Assert.Equal(6m, trade.NetPnl);
+        Assert.Equal(2m, trade.Volume);
+        Assert.Equal("ACC", trade.AccountCurrency);
+    }
+
+    [Fact]
+    public void CalculatorAppliesTradeDirectionAndRejectsMismatchedFills()
+    {
+        var sellEntry = new SimulatedFill("TEST.SYM", TradeSide.Sell, 100m, 100m, 100m,
+            1m, 0.02m, 0m, 0m, T0, ExecutionMode.Backtest);
+        var buyExit = new SimulatedFill("TEST.SYM", TradeSide.Buy, 100m, 100.10m, 100.10m,
+            1m, 0.04m, 0m, 0m, T0.AddMinutes(1), ExecutionMode.Backtest);
+        var trade = SimulatedTradeCalculator.CreateClosedTrade(
+            "short-loss", sellEntry, buyExit, TestData.Spec(), "session-a", "stop");
+
+        Assert.Equal(-7m, trade.GrossPnl);
+
+        var sameSideExit = buyExit with { Side = TradeSide.Sell };
+        Assert.Throws<ArgumentException>(() => SimulatedTradeCalculator.CreateClosedTrade(
+            "bad-side", sellEntry, sameSideExit, TestData.Spec(), "session-a", "stop"));
     }
 
     [Fact]
