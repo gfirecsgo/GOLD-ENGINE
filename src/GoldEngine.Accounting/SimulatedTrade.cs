@@ -7,6 +7,7 @@ namespace GoldEngine.Accounting;
 public sealed record SimulatedTrade(
     string TradeId,
     string Symbol,
+    string AccountCurrency,
     TradeSide Side,
     DateTimeOffset EntryTime,
     DateTimeOffset ExitTime,
@@ -34,6 +35,8 @@ public sealed record SimulatedTrade(
             throw new ArgumentException("Trade ID is required.", nameof(TradeId));
         if (string.IsNullOrWhiteSpace(Symbol))
             throw new ArgumentException("Symbol is required.", nameof(Symbol));
+        if (string.IsNullOrWhiteSpace(AccountCurrency))
+            throw new ArgumentException("Account currency is required.", nameof(AccountCurrency));
         if (!Enum.IsDefined(Side))
             throw new ArgumentOutOfRangeException(nameof(Side));
         if (EntryTime == default || ExitTime == default)

@@ -2,6 +2,7 @@ namespace GoldEngine.Accounting;
 
 public sealed record AccountingMetrics(
     int TradeCount,
+    string? AccountCurrency,
     decimal GrossPnl,
     decimal SpreadCosts,
     decimal CommissionCosts,
@@ -42,6 +43,13 @@ public static class AccountingReportBuilder
         if (duplicateId is not null)
             throw new ArgumentException($"Duplicate trade ID '{duplicateId.Key}'.", nameof(trades));
 
+        var currencies = ordered.Select(t => t.AccountCurrency)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (currencies.Length > 1)
+            throw new ArgumentException("A report cannot aggregate trades in different account currencies.", nameof(trades));
+        var accountCurrency = currencies.Length == 0 ? null : currencies[0];
+
         Array.Sort(ordered, static (left, right) =>
         {
             var byExit = left.ExitTime.CompareTo(right.ExitTime);
@@ -51,13 +59,13 @@ public static class AccountingReportBuilder
         var sessions = ordered
             .GroupBy(t => t.Session, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .Select(group => new SessionAccountingMetrics(group.Key, Calculate(group)))
+            .Select(group => new SessionAccountingMetrics(group.Key, Calculate(group, accountCurrency)))
             .ToArray();
 
-        return new AccountingReport(ordered, Calculate(ordered), sessions);
+        return new AccountingReport(ordered, Calculate(ordered, accountCurrency), sessions);
     }
 
-    private static AccountingMetrics Calculate(IEnumerable<SimulatedTrade> source)
+    private static AccountingMetrics Calculate(IEnumerable<SimulatedTrade> source, string? accountCurrency)
     {
         var trades = source.ToArray();
         var winners = trades.Where(t => t.NetPnl > 0m).ToArray();
@@ -104,6 +112,7 @@ public static class AccountingReportBuilder
         var count = trades.Length;
         return new AccountingMetrics(
             count,
+            accountCurrency,
             trades.Sum(t => t.GrossPnl),
             trades.Sum(t => t.SpreadCost),
             trades.Sum(t => t.CommissionCost),

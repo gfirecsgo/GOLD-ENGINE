@@ -17,7 +17,7 @@ public sealed class FinancialAccountingTests
         decimal swap = 0m,
         decimal fees = 0m,
         string session = "session-a") =>
-        new(id, "TEST", TradeSide.Buy, T0, T0.AddMinutes(exitMinute), 100m, 101m,
+        new(id, "TEST", "USD", TradeSide.Buy, T0, T0.AddMinutes(exitMinute), 100m, 101m,
             gross, spread, commission, slippage, session, "manual", swap, fees);
 
     [Fact]
@@ -55,6 +55,7 @@ public sealed class FinancialAccountingTests
 
         Assert.Equal(new[] { "loss-1", "win", "loss-2", "flat" }, report.Trades.Select(t => t.TradeId));
         Assert.Equal(4, report.Overall.TradeCount);
+        Assert.Equal("USD", report.Overall.AccountCurrency);
         Assert.Equal(1m, report.Overall.NetPnl);
         Assert.Equal(9m / 8m, report.Overall.ProfitFactor);
         Assert.Equal(5m, report.Overall.MaximumDrawdown);
@@ -71,6 +72,7 @@ public sealed class FinancialAccountingTests
     {
         var empty = AccountingReportBuilder.Build(Array.Empty<SimulatedTrade>()).Overall;
         Assert.Null(empty.ProfitFactor);
+        Assert.Null(empty.AccountCurrency);
         Assert.Null(empty.WinRate);
         Assert.Null(empty.Expectancy);
         Assert.Null(empty.MaximumDrawdownPercent);
@@ -105,6 +107,15 @@ public sealed class FinancialAccountingTests
             Trade("same", 1, 1m), Trade("same", 2, 1m)
         }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Trade("cost", 1, 1m, spread: -1m).Validate());
+    }
+
+    [Fact]
+    public void ReportRejectsMixedAccountCurrenciesWithoutFxConversion()
+    {
+        var usd = Trade("usd", 1, 10m);
+        var eur = Trade("eur", 2, 10m) with { AccountCurrency = "EUR" };
+
+        Assert.Throws<ArgumentException>(() => AccountingReportBuilder.Build([usd, eur]));
     }
 
     [Fact]
