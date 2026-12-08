@@ -66,6 +66,18 @@ public sealed class ArchitectureSafetyTests
     }
 
     [Fact]
+    public void Mt5AssemblyDoesNotReferenceStockSharpConnectorPackages()
+    {
+        var references = typeof(IReadOnlyMt5Adapter).Assembly
+            .GetReferencedAssemblies()
+            .Where(reference => reference.Name?.StartsWith("StockSharp", StringComparison.Ordinal) == true)
+            .Select(reference => reference.FullName)
+            .ToArray();
+
+        Assert.Empty(references);
+    }
+
+    [Fact]
     public void FimatheCosturadaAndStrategyDoNotDependOnIndicatorTypes()
     {
         var protectedAssemblies = new[]

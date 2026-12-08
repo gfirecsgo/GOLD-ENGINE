@@ -17,7 +17,7 @@
 - `GoldEngine.Execution`: simulation-only fills.
 - `GoldEngine.PositionManager`: simulated position state and stop/target evaluation.
 - `GoldEngine.Session`: session and rollover policy boundary.
-- `GoldEngine.MT5`: read-only MT5 market-data adapter contract.
+- `GoldEngine.MT5`: read-only MT5 market-data adapter contract and validation boundary.
 - `GoldEngine.Tests`: automated behaviour and architecture-safety tests.
 - `GoldEngine.Dashboard`: future visualization project.
 
@@ -38,7 +38,10 @@ Market data -> normalized candles -> Fimathe analysis -> strategy decision + aud
 4. Live: not implemented and disabled by design.
 
 ## MT5 / StockSharp boundary
-The first adapter must be read-only and must not expose order-registration methods or StockSharp transaction types to the strategy layer. The MT5 contract currently exposes only connection, symbol specification, and candle subscription.
+- `IReadOnlyMt5Adapter` exposes only connection state, connection, broker symbol specification retrieval, and candle subscription.
+- `Mt5ReadOnlyAdapter` validates broker specifications and candle integrity before returning data.
+- The transport contract is restricted to the MT5 market-data session. No StockSharp transaction types or order methods are referenced or exposed.
+- A concrete StockSharp bridge remains pending until its deployment can be proven to use only the market-data session. The current adapter is not a live-connected MT5 integration.
 
 ## Numeric policy
 Use `decimal` for prices, volume, and monetary calculations. Do not assume XAUUSD contract size, tick value, minimum lot, lot step, margin, swap, or trading hours. Read them from the connected broker's symbol specification and validate them before sizing.
