@@ -32,6 +32,8 @@ An isolated `StopReversalSimulator` now models optional stop-triggered direction
 
 `FinancialBacktestRunner` connects validated historical candle replay to the isolated accounting module through caller-supplied callbacks. Its comparison mode evaluates named variants sequentially against the same candle stream; callbacks provide closed simulated trades, while the runner generates no signals and infers no fills.
 
+`HistoricalCandleCsvReader` parses strict OHLCV CSV files, `HistoricalBacktestRunner` drives one caller-supplied strategy callback per candle with an explicit Bid/Ask quote, and `HistoricalTradeLifecycle` opens and closes one simulated position at a time from those quotes. Closed trades use `SimulatedTradeCalculator`, which records spread, realized tick-rounded slippage and commissions as explicit costs.
+
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
 
 ## Research and experiment documentation
@@ -44,6 +46,8 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/H1M1_STOP_REVERSAL_MARTINGALE_EXPERIMENT.md: isolated H1M1-style reversal and martingale simulation contract.
 - docs/FINANCIAL_ACCOUNTING.md: explicit closed-trade accounting, metric semantics, and JSONL persistence.
 - docs/FINANCIAL_BACKTEST_REPLAY.md: callback boundary between validated candle replay and financial accounting.
+- docs/HISTORICAL_REPLAY.md: CSV contract, quote-driven runner and simulated trade lifecycle.
+- docs/INTEGRATION_STATUS.md: what is integrated, what works, what is pending, and the open-PR map.
 
 ## Build and test
 
@@ -51,4 +55,10 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
     dotnet build GOLD-ENGINE.slnx -c Release
     dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Steps 15–20 add source-review documentation only. Step 21 adds an isolated simulation experiment. Steps 22–29 add closed-trade accounting, fill-based cost decomposition, JSONL persistence, callback replay, scenario comparison, and explicit currency/volume records; they do not enable Fimathe or Costurada signals or change their runtime decision paths.
+GitHub Actions runs restore, build, and tests on every branch push and every pull request.
+
+## Release status (research v1)
+- **Ready for:** research and historical backtesting of a strategy callback that *you* supply, with explicit Bid/Ask quotes and broker symbol metadata.
+- **Not ready for:** paper trading on live data (no live MT5/StockSharp feed exists), or any live trading (order execution is out of scope).
+- **No strategy signals:** Fimathe returns NoTrade and Costurada stays Pending until rules are validated against primary sources.
+- See `docs/INTEGRATION_STATUS.md` for the full pending list.
