@@ -21,10 +21,21 @@ Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.N
 ## Repository map
 - `src/`: application and domain projects.
 - `tests/`: automated tests.
-- `docs/`: strategy rulebook, architecture, risk, and execution constraints.
+- `docs/`: strategy rulebook, architecture, risk, execution, and integration constraints.
 
 ## Development status
-This repository starts with architecture and rule documentation. No profitable performance is claimed. Strategy fidelity is incomplete until all ambiguous Fimathe rules are confirmed against the user's primary course materials and chart examples.
+The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, and a validating read-only MT5 market-data boundary.
 
-## Build
-The initial .NET 10 solution scaffold is present, including separate Fimathe and Costurada engines, a risk guard, a simulation executor, a read-only MT5 adapter contract, and an xUnit test project. Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. StockSharp package references and live MT5 connectivity are deferred until connector licensing, package versions, and read-only behavior are verified. Build/test execution has not yet been run in this environment.
+Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. The MT5 adapter currently provides a narrow transport contract and validation layer; it is **not** a live-connected MT5/StockSharp bridge. StockSharp package references and broker connectivity remain deferred until a market-data-only session can be independently verified. The connector must not expose transaction or order capabilities.
+
+No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous Fimathe rules are confirmed against the user's primary course materials and chart examples.
+
+## Build and test
+
+```bash
+dotnet restore GOLD-ENGINE.slnx
+dotnet build GOLD-ENGINE.slnx -c Release
+dotnet test GOLD-ENGINE.slnx -c Release
+```
+
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. The current Step 8 branch has passed CI with zero build warnings, zero build errors, and 321 passing tests.
