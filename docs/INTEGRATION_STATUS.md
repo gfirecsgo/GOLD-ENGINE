@@ -15,7 +15,7 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 - Single-position simulated lifecycle with explicit Bid/Ask, slippage and commissions.
 - Closed-trade accounting, metrics, scenario comparison and JSONL persistence.
 - Fixed-risk position sizing, pre-trade risk checks and risk guard.
-- A validated, read-only MT5 adapter contract; it is not connected to a live terminal.
+- A read-only MT5 Python process transport for terminal metadata and completed candles; it requires local Windows MT5/Python setup and has not been verified against the user's Hantec demo terminal.
 - Position volume is rounded down on steps anchored at the broker minimum, including the maximum-volume cap.
 
 ## Validation
@@ -39,7 +39,7 @@ GitHub Actions on `main` at commit `8443f5406fa63da3f80d03d04aba7fee56759b6d` us
 | Item | Why it is pending |
 |---|---|
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
-| Live MT5 / StockSharp data and paper trading | No verified market-data-only connection to a live terminal exists. |
+| MT5 ticks / paper trading | The read-only candle transport is implemented, but no tick Bid/Ask history provider, strategy feed, or user-terminal validation exists. Paper trading is not ready. |
 | Hantec XAUUSD metadata and quote history | Must be collected from the actual MT5 symbol and historical Bid/Ask feed; no broker values are assumed. |
 | Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |
 | Stop-reversal/martingale experiment | It remains capped, isolated, opt-in and disconnected from the strategy engines. It is not an active strategy. |

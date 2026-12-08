@@ -26,7 +26,7 @@ Advanced algorithmic trading research engine for Forex, initially focused on XAU
 ## Development status
 The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, a validating read-only MT5 market-data boundary, and deterministic historical-candle replay infrastructure.
 
-Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. The MT5 adapter currently provides a narrow transport contract and validation layer; it is **not** a live-connected MT5/StockSharp bridge. StockSharp package references and broker connectivity remain deferred until a market-data-only session can be independently verified. The connector must not expose transaction or order capabilities.
+Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. `Mt5PythonProcessTransport` now provides a local, read-only bridge to the official MT5 Python package for symbol metadata and completed candles. It requires a Windows MT5 terminal already connected by the user; no terminal connection has been verified here. It does not provide historical Bid/Ask ticks or paper trading. StockSharp package references and broker connectivity remain deferred until a market-data-only session can be independently verified. The connector must not expose transaction or order capabilities.
 
 An isolated `StopReversalSimulator` now models optional stop-triggered direction reversal and martingale volume progression with explicit level, volume, and cumulative-loss ceilings. It is not connected to the Fimathe or Costurada decision engines and does not submit orders.
 
