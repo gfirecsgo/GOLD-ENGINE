@@ -138,3 +138,30 @@ A video about a robot's configurable parameters is evidence of what that robot s
 - Do not treat promotional robot backtests or profit claims as validation.
 - All research-derived signals remain disabled until a versioned rule specification is reviewed, chart examples are reproduced candle-by-candle, and tests demonstrate no look-ahead.
 - Live trading remains disabled; MT5 remains read-only.
+
+
+---
+
+## 6. December 2026 creator-channel update
+
+A fresh review of the creator-channel video catalogue identified a set of recent, directly relevant lessons:
+- [Surfei 2 níveis e meio nesse trade](https://www.youtube.com/watch?v=IHQ1mteN3IQ)
+- [Qual o tamanho mínimo do canal no M5?](https://www.youtube.com/watch?v=67dvEFrRrqQ)
+- [Fimathe Checkpoint de Novembro](https://www.youtube.com/watch?v=FSe1TtzJudI)
+- [Qual é o melhor horário para marcar as 4 velas no M5?](https://www.youtube.com/watch?v=pQJrWgBtfTM)
+- [A Matemática do Zero a Zero: proteger ou deixar a operação andar?](https://www.youtube.com/watch?v=dAN44xrRFr4)
+
+The titles establish current research topics, not the detailed trading rules. The source catalogue exposes titles, video links and channel attribution, but the full transcripts and chart context for these short videos were not reliably available in this research pass. Consequently, no new numeric thresholds, time windows, entry triggers or stop movements have been inferred.
+
+The updated version matrix at [FIMATHE_VERSION_MATRIX.md](FIMATHE_VERSION_MATRIX.md) separates:
+- classic CR/ZN,
+- macro reference,
+- cycle theory,
+- PCM M5,
+- CA/C1/C2,
+- Surfada/subcycle and zero-to-zero management,
+- Costurada/post-stop decision-making.
+
+The creator's macro-markings transcript explicitly distinguishes trend-reference and short-channel markings and says the creator combines macro, cycle theory and CR/ZN in a broader toolkit, while also describing them as approaches that can be used separately. This is a key reason to keep the engine's strategy families isolated.
+
+**Implementation status unchanged:** research only; no Fimathe signals enabled; Costurada remains fail-closed; simulation only; MT5 read-only.
