@@ -30,7 +30,7 @@ Fimathe evaluation intentionally fails closed while exact entry rules remain unv
 
 An isolated `StopReversalSimulator` now models optional stop-triggered direction reversal and martingale volume progression with explicit level, volume, and cumulative-loss ceilings. It is not connected to the Fimathe or Costurada decision engines and does not submit orders.
 
-`FinancialBacktestRunner` connects validated historical candle replay to the isolated accounting module through a caller-supplied callback. The callback provides fully closed simulated trades; the runner does not generate signals or infer fills.
+`FinancialBacktestRunner` connects validated historical candle replay to the isolated accounting module through caller-supplied callbacks. Its comparison mode evaluates named variants sequentially against the same candle stream; callbacks provide closed simulated trades, while the runner generates no signals and infers no fills.
 
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
 
