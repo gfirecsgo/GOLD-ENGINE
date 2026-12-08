@@ -51,4 +51,4 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
     dotnet build GOLD-ENGINE.slnx -c Release
     dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Steps 15–20 add source-review documentation only. Step 21 adds an isolated simulation experiment; it does not change the Fimathe or Costurada runtime decision paths.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Steps 15–20 add source-review documentation only. Step 21 adds an isolated simulation experiment. Steps 22–27 add closed-trade accounting, JSONL persistence, callback replay, scenario comparison, and explicit currency/volume records; they do not enable Fimathe or Costurada signals or change their runtime decision paths.
