@@ -18,6 +18,12 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate MT5 worker syntax
+        run: python -m py_compile tools/mt5-readonly/mt5_readonly_worker.py
       - name: Restore
         run: dotnet restore GOLD-ENGINE.slnx
       - name: Build
