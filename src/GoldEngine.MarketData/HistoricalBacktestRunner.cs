@@ -55,8 +55,7 @@ public sealed class HistoricalBacktestRunner
             ArgumentNullException.ThrowIfNull(backtestEvent);
             if (backtestEvent.Time != candle.Time)
                 throw new InvalidDataException("Strategy event timestamp must match the current candle timestamp.");
-            if (!string.Equals(backtestEvent.Symbol, specification.Symbol, StringComparison.Ordinal))
-                throw new InvalidDataException("Strategy event symbol does not match the instrument specification.");
+            backtestEvent.Validate(specification, candle);
 
             await onEvent(backtestEvent, quote, specification, cancellationToken).ConfigureAwait(false);
             previousTime = candle.Time;
