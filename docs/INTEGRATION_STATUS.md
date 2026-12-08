@@ -1,66 +1,52 @@
-# Integration status — research v1
+# Integration status — research/backtest v1
 
-Branch: `integration/research-backtest-v1` (target: `main`).
+Current baseline: `main`. Research/backtest v1 is integrated; the latest validated changes are in PR #34 and PR #35.
 
-## How the work was stacked
+## Integration history
 
-All open PRs form one stacked chain from `main`, which forked once at step 22:
+The development work was delivered as a stacked chain from `main`, with a fork at step 22. PR #34 integrated the research/backtest work from PRs #2–#33 plus the realized-slippage fix. PR #35 fixed volume-step anchoring.
 
-```
-main
- └ #2 chore/fix-test-build-net10 → #3 → #4 → #5 → #6 → #7 fix/costurada-fail-closed
-    └ feat/realistic-simulation-step6 → feat/audit-timeprovider-architecture-guards   (no PRs of their own)
-       └ #8 → #9 → #10 … #20 (research docs) → #21 → #22 feat/financial-accounting-metrics-step22
-          ├ line X: #23 → #24 → … → #29 → #30 docs/h1m1-transcript-evidence-step30 → codex/realized-slippage-cost (cbef297, no PR)
-          └ line Y: #31 → #32 → #33 feat/historical-trade-lifecycle-step25
-```
+`#1 fix/risk-sizing-validation` was a separate branch and was not merged.
 
-`#1 fix/risk-sizing-validation` branches directly from `main` and is **not** in the chain.
+## What main contains
 
-## What this branch integrates
+- Strict CSV candle ingestion and validated deterministic historical replay.
+- Quote-driven backtest runner using a caller-supplied strategy callback.
+- Single-position simulated lifecycle with explicit Bid/Ask, slippage and commissions.
+- Closed-trade accounting, metrics, scenario comparison and JSONL persistence.
+- Fixed-risk position sizing, pre-trade risk checks and risk guard.
+- A validated, read-only MT5 adapter contract; it is not connected to a live terminal.
+- Position volume is rounded down on steps anchored at the broker minimum, including the maximum-volume cap.
 
-- Every commit of the chain above, unchanged (history preserved, no rebase, no force-push).
-- Line X including the realized-slippage fix `cbef297`.
-- Line Y merged into line X. Conflicts resolved in the merge commit:
-  - `GoldEngine.Backtesting.csproj`: union of references.
-  - duplicate solution / test-project entries removed.
-  - `docs/HISTORICAL_REPLAY.md`: both contracts kept.
-  - `HistoricalTradeLifecycle` now builds trades with `SimulatedTradeCalculator`, so realized
-    tick-rounded slippage is charged explicitly. Net PnL equals the fill-price result
-    (new test `ChargesRealizedTickRoundedSlippageSoNetMatchesFillPrices`).
-- LF line endings restored on two files that `cbef297` had converted to CRLF.
+## Validation
 
-## Verified
+GitHub Actions on `main` at commit `8443f5406fa63da3f80d03d04aba7fee56759b6d` using .NET SDK 10.0.404:
 
-`dotnet restore` / `build -c Release` / `test -c Release` on .NET SDK 10.0.404:
-0 warnings, 0 errors, all tests pass. CI on GitHub runs the same steps.
+- `dotnet restore GOLD-ENGINE.slnx` — passed.
+- `dotnet build GOLD-ENGINE.slnx -c Release` — passed, 0 warnings and 0 errors.
+- `dotnet test GOLD-ENGINE.slnx -c Release` — 389 passed, 0 failed, 0 skipped.
+
+[View the main CI run](https://github.com/gfirecsgo/GOLD-ENGINE/actions/runs/48117587574).
 
 ## Usable now
 
-- Strict CSV candle ingestion, validated deterministic replay.
-- Quote-driven historical runner with a caller-supplied strategy callback.
-- Single-position simulated lifecycle (entry/exit from explicit Bid/Ask, slippage, commission).
-- Closed-trade accounting, metrics, scenario comparison, JSONL persistence.
-- Risk: fixed-risk position sizer, pre-trade risk gate, risk guard.
-- Read-only MT5 market-data **contract** and validation (no live connection).
+- Historical CSV replay and deterministic quote-driven backtesting for a callback supplied by the user.
+- Single simulated position at a time; the runner does not invent a strategy, intrabar path or fills.
+- Accounting, scenario comparisons, JSONL persistence and risk sizing.
 
-## Pending (and why)
+## Pending
 
 | Item | Why it is pending |
 |---|---|
-| Fimathe / Costurada signals | Rules not validated against primary course material and enough chart examples. Engines fail closed. |
-| Live MT5 / StockSharp market data | Connector licensing, package versions and read-only behaviour not verified. |
-| Paper trading on live data | Depends on the live market-data feed above. |
-| Real broker symbol metadata (Hantec XAUUSD) | Must be read from MT5; nothing is hard-coded. |
-| Tick/quote history | OHLC cannot resolve intrabar order; runner needs real Bid/Ask series. |
-| Swap, currency conversion, session classification | Not inferred; caller supplies them. |
-| Volume-step anchoring | `PositionSizer` now floors to multiples of `VolumeStep` starting at `MinimumVolume`, matching the MQL5 guidance. The actual Hantec XAUUSD minimum/step values still need to be read from its MT5 symbol specification. |
-| `StopReversalSimulator` (reversal + martingale) | Opt-in experiment, capped, wired to nothing. Not a strategy. Owner decides whether to keep it. |
+| Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
+| Live MT5 / StockSharp data and paper trading | No verified market-data-only connection to a live terminal exists. |
+| Hantec XAUUSD metadata and quote history | Must be collected from the actual MT5 symbol and historical Bid/Ask feed; no broker values are assumed. |
+| Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |
+| Stop-reversal/martingale experiment | It remains capped, isolated, opt-in and disconnected from the strategy engines. It is not an active strategy. |
 
-## Open-PR recommendations (owner decision)
+## Pull-request and branch cleanup
 
-- Merge this branch into `main` via one PR; the PRs #2–#33 are then fully contained.
-- After that merge, close #2–#33 as superseded (their commits are in `main`).
-- Close #1 as superseded by #4 (side check, wrong-side stop, tick alignment, max-volume cap)
-  unless the volume-step anchoring above turns out to matter.
-- Delete merged branches only after the merge is confirmed.
+- PR #34 integrated research/backtest v1; PR #35 integrated the volume-step fix.
+- PRs #2–#33 are closed as superseded by PR #34.
+- PR #1 is closed and unmerged. Its branch is preserved; its minimum-anchored volume-step behavior is implemented in PR #35.
+- Historical branches are preserved; none were deleted.
