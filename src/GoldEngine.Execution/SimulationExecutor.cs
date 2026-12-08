@@ -81,6 +81,13 @@ public sealed class SimulationExecutor
                 nameof(slippageTicks),
                 "The simulated Sell fill would be zero or negative.");
 
+        // Tick rounding can make the realized fill worse than the requested
+        // slippage. Store the realized amount so downstream accounting charges
+        // the actual simulated execution cost.
+        var realizedSlippageTicks = intent.Side == TradeSide.Buy
+            ? (fillPrice - quotePrice) / specification.TickSize
+            : (quotePrice - fillPrice) / specification.TickSize;
+
         return new SimulatedFill(
             intent.Symbol,
             intent.Side,
@@ -89,7 +96,7 @@ public sealed class SimulationExecutor
             fillPrice,
             intent.Volume,
             ask - bid,
-            slippageTicks,
+            realizedSlippageTicks,
             commissionPerLot * intent.Volume,
             fillTime,
             mode);
@@ -101,3 +108,4 @@ public sealed class SimulationExecutor
     private static decimal RoundDownToTick(decimal price, decimal tickSize) =>
         decimal.Floor(price / tickSize) * tickSize;
 }
+

@@ -37,6 +37,8 @@ public sealed class SimulationExecutorTests
 
         Assert.Equal(100.02m, buy.FillPrice);
         Assert.Equal(99.99m, sell.FillPrice);
+        Assert.Equal(1.9m, buy.SlippageTicks);
+        Assert.Equal(1.9m, sell.SlippageTicks);
     }
 
     [Fact]
@@ -136,3 +138,4 @@ public sealed class SimulationExecutorTests
             mode);
     }
 }
+
