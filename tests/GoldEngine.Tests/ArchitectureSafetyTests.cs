@@ -53,11 +53,10 @@ public sealed class ArchitectureSafetyTests
     }
 
     [Fact]
-    public void NoPublicApiExposesStockSharpTransactionTypes()
+    public void NoStockSharpTransactionTypesAreDeclaredOrExposed()
     {
         var violations = ProductionAssemblies()
-            .SelectMany(GetPublicApiTypes)
-            .SelectMany(ExpandType)
+            .SelectMany(assembly => assembly.GetTypes().Concat(GetPublicApiTypes(assembly).SelectMany(ExpandType)))
             .Where(IsStockSharpTransactionType)
             .Select(type => type.FullName)
             .Distinct()
@@ -77,8 +76,7 @@ public sealed class ArchitectureSafetyTests
         };
 
         var violations = protectedAssemblies
-            .SelectMany(GetPublicApiTypes)
-            .SelectMany(ExpandType)
+            .SelectMany(assembly => assembly.GetTypes().Concat(GetPublicApiTypes(assembly).SelectMany(ExpandType)))
             .Where(IsIndicatorType)
             .Select(type => type.FullName)
             .Distinct()

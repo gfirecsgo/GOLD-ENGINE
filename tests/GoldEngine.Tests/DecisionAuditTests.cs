@@ -65,6 +65,19 @@ public sealed class DecisionAuditTests
     }
 
     [Fact]
+    public void AuditFailurePreventsDecisionFromBeingReturned()
+    {
+        var service = new StrategyDecisionService(
+            new FimatheAnalyzer(),
+            new ThrowingAuditLog(),
+            new FixedTimeProvider(TestData.T0),
+            "test-config");
+        var context = new FimatheContext(new ReferenceChannel(2000m, 2010m), true, false, true, true, true, true);
+
+        Assert.Throws<InvalidOperationException>(() => service.Evaluate(context));
+    }
+
+    [Fact]
     public void AuditLogRejectsNonUtcTimestampsAndMissingRuleIds()
     {
         var audit = new InMemoryDecisionAuditLog();
@@ -81,5 +94,11 @@ public sealed class DecisionAuditTests
         };
         Assert.Throws<ArgumentException>(() => audit.Append(missingRules));
         Assert.Empty(audit.Records);
+    }
+
+    private sealed class ThrowingAuditLog : IDecisionAuditLog
+    {
+        public void Append(DecisionAuditRecord record) =>
+            throw new InvalidOperationException("Synthetic audit sink failure.");
     }
 }
