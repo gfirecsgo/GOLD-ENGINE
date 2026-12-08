@@ -31,9 +31,15 @@ Market data -> normalized candles -> Fimathe analysis -> strategy decision + aud
 - If audit persistence fails, the service throws and does not return the decision downstream.
 - Tests use a fixed TimeProvider; strategy code and tests must not read the wall clock directly.
 
+## Historical replay
+- `HistoricalCandleReplay` delivers validated candles sequentially in source order.
+- Duplicate or out-of-order timestamps and invalid candles fail closed; the source is never sorted or repaired.
+- Cancellation and consumer failures propagate. Replay has no wall-clock dependency.
+- This is replay infrastructure only, not a complete strategy backtester. Fimathe remains `NoTrade` until primary rules are validated.
+
 ## Modes
 1. Research / historical replay.
-2. Backtest.
+2. Backtest: orchestration not yet implemented; blocked on validated strategy rules and explicit accounting assumptions.
 3. Paper simulation.
 4. Live: not implemented and disabled by design.
 
