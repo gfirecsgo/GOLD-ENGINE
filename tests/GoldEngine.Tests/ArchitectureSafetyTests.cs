@@ -5,6 +5,7 @@ using GoldEngine.Execution;
 using GoldEngine.Fimathe;
 using GoldEngine.MT5;
 using GoldEngine.MarketData;
+using GoldEngine.Backtesting;
 using GoldEngine.PositionManager;
 using GoldEngine.Risk;
 using GoldEngine.Strategy;
@@ -33,6 +34,7 @@ public sealed class ArchitectureSafetyTests
         typeof(StrategyDecisionService).Assembly,
         typeof(RiskGuard).Assembly,
         typeof(SimulationExecutor).Assembly,
+        typeof(FinancialBacktestRunner).Assembly,
         typeof(PositionRules).Assembly,
         typeof(IReadOnlyMt5Adapter).Assembly,
         Assembly.Load("GoldEngine.Session"),
