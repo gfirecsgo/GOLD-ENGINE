@@ -54,7 +54,7 @@ main
 | Real broker symbol metadata (Hantec XAUUSD) | Must be read from MT5; nothing is hard-coded. |
 | Tick/quote history | OHLC cannot resolve intrabar order; runner needs real Bid/Ask series. |
 | Swap, currency conversion, session classification | Not inferred; caller supplies them. |
-| Volume-step anchoring | `PositionSizer` floors to multiples of `VolumeStep`. If a broker anchors the grid at `MinimumVolume` (PR #1's approach) and min is not a multiple of step, results could be off-grid. Needs one real symbol check. |
+| Volume-step anchoring | `PositionSizer` now floors to multiples of `VolumeStep` starting at `MinimumVolume`, matching the MQL5 guidance. The actual Hantec XAUUSD minimum/step values still need to be read from its MT5 symbol specification. |
 | `StopReversalSimulator` (reversal + martingale) | Opt-in experiment, capped, wired to nothing. Not a strategy. Owner decides whether to keep it. |
 
 ## Open-PR recommendations (owner decision)

@@ -43,13 +43,13 @@ public static class PositionSizer
         var lossPerLot = ticks * spec.LossTickValue + estimatedCostsPerLot;
 
         var rawVolume = riskBudget / lossPerLot;
-        var volume = decimal.Floor(rawVolume / spec.VolumeStep) * spec.VolumeStep;
+        var volume = FloorToVolumeStep(rawVolume, spec.MinimumVolume, spec.VolumeStep);
         var reason = "RISK_BUDGET_OK";
 
         // Capping only lowers risk, so it never breaks the budget.
         if (spec.MaximumVolume is { } maximum && volume > maximum)
         {
-            volume = decimal.Floor(maximum / spec.VolumeStep) * spec.VolumeStep;
+            volume = FloorToVolumeStep(maximum, spec.MinimumVolume, spec.VolumeStep);
             reason = "VOLUME_CAPPED_AT_MAXIMUM";
         }
 
@@ -57,6 +57,14 @@ public static class PositionSizer
             return Reject("MIN_VOLUME_EXCEEDS_RISK_BUDGET");
 
         return new(true, volume, volume * lossPerLot, reason);
+    }
+
+    private static decimal FloorToVolumeStep(decimal volume, decimal minimumVolume, decimal volumeStep)
+    {
+        if (volume < minimumVolume)
+            return 0m;
+
+        return minimumVolume + decimal.Floor((volume - minimumVolume) / volumeStep) * volumeStep;
     }
 
     private static SizingResult Reject(string reasonCode) => new(false, 0m, 0m, reasonCode);
