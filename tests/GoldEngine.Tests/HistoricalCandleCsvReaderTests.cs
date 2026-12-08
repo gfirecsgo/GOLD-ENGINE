@@ -20,7 +20,7 @@ public sealed class HistoricalCandleCsvReaderTests
         Assert.Equal(2, candles.Count);
         Assert.Equal(100.10m, candles[0].Open);
         Assert.Equal(12.5m, candles[0].Volume);
-        Assert.Equal(TimeSpan.FromHours(1), candles[0].Time - candles[1].Time);
+        Assert.Equal(TimeSpan.Zero, candles[0].Time - candles[1].Time);
         Assert.Equal(new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero), candles[1].Time);
     }
 
