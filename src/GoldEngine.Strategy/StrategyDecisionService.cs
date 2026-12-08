@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GoldEngine.Core;
 using GoldEngine.Costurada;
 using GoldEngine.Fimathe;
@@ -13,6 +14,11 @@ namespace GoldEngine.Strategy;
 /// </summary>
 public sealed class StrategyDecisionService
 {
+    private static readonly JsonSerializerOptions AuditJsonOptions = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private static readonly string[] FimatheRuleIds =
         ["F-1", "F-2", "ZN-1", "ZN-2", "E-1", "E-2", "E-3"];
 
@@ -124,7 +130,7 @@ public sealed class StrategyDecisionService
         var record = new DecisionAuditRecord(
             _timeProvider.GetUtcNow(),
             operation,
-            JsonSerializer.Serialize(inputs),
+            JsonSerializer.Serialize(inputs, AuditJsonOptions),
             ruleIds,
             decision.ReasonCode,
             decision.Status,

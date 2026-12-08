@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace GoldEngine.Core;
 
@@ -69,6 +70,11 @@ public sealed class InMemoryDecisionAuditLog : IDecisionAuditLog
 /// </summary>
 public sealed class JsonLinesDecisionAuditLog : IDecisionAuditLog
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private static readonly ConcurrentDictionary<string, object> PathLocks = new(StringComparer.Ordinal);
 
     private readonly string _fullPath;
@@ -96,7 +102,7 @@ public sealed class JsonLinesDecisionAuditLog : IDecisionAuditLog
                 _fullPath, FileMode.Append, FileAccess.Write, FileShare.Read);
             using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
-            writer.WriteLine(JsonSerializer.Serialize(record));
+            writer.WriteLine(JsonSerializer.Serialize(record, JsonOptions));
             writer.Flush();
             stream.Flush(flushToDisk: true);
         }
