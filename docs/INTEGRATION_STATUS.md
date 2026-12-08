@@ -1,10 +1,10 @@
 # Integration status — research/backtest v1
 
-Current baseline: `main`. Research/backtest v1 is integrated; the latest validated changes are in PR #34 and PR #35.
+Current baseline: `main`. Research/backtest v1 is integrated; the latest validated changes are in PRs #34 through #37.
 
 ## Integration history
 
-The development work was delivered as a stacked chain from `main`, with a fork at step 22. PR #34 integrated the research/backtest work from PRs #2–#33 plus the realized-slippage fix. PR #35 fixed volume-step anchoring.
+The development work was delivered as a stacked chain from `main`, with a fork at step 22. PR #34 integrated the research/backtest work from PRs #2–#33 plus the realized-slippage fix. PR #35 fixed volume-step anchoring. PR #37 added a local read-only MT5 Python transport for symbol metadata and completed candles.
 
 `#1 fix/risk-sizing-validation` was a separate branch and was not merged.
 
@@ -20,13 +20,13 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 
 ## Validation
 
-GitHub Actions on `main` at commit `8443f5406fa63da3f80d03d04aba7fee56759b6d` using .NET SDK 10.0.404:
+GitHub Actions on `main` at commit `7a4f04995ee8569ac84c85c9a4b5928daf51250c` using .NET SDK 10.0.404:
 
 - `dotnet restore GOLD-ENGINE.slnx` — passed.
 - `dotnet build GOLD-ENGINE.slnx -c Release` — passed, 0 warnings and 0 errors.
-- `dotnet test GOLD-ENGINE.slnx -c Release` — 389 passed, 0 failed, 0 skipped.
+- `dotnet test GOLD-ENGINE.slnx -c Release` — 392 passed, 0 failed, 0 skipped.
 
-[View the main CI run](https://github.com/gfirecsgo/GOLD-ENGINE/actions/runs/48117587574).
+[View the main CI run](https://github.com/gfirecsgo/GOLD-ENGINE/actions/runs/48122552462).
 
 ## Usable now
 
@@ -46,7 +46,7 @@ GitHub Actions on `main` at commit `8443f5406fa63da3f80d03d04aba7fee56759b6d` us
 
 ## Pull-request and branch cleanup
 
-- PR #34 integrated research/backtest v1; PR #35 integrated the volume-step fix.
+- PR #34 integrated research/backtest v1; PR #35 integrated the volume-step fix; PR #37 added the read-only MT5 Python candle transport.
 - PRs #2–#33 are closed as superseded by PR #34.
 - PR #1 is closed and unmerged. Its branch is preserved; its minimum-anchored volume-step behavior is implemented in PR #35.
 - Historical branches are preserved; none were deleted.
