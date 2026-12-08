@@ -141,4 +141,28 @@ public sealed class FinancialAccountingTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void JsonlAppendAddsSeparateLinesAndLeavesFileUnchangedForInvalidTrade()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"accounting-append-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            var first = Trade("first", 1, 2m);
+            var second = Trade("second", 2, -1m);
+            File.WriteAllText(path, JsonlTradeStore.SerializeLine(first));
+
+            JsonlTradeStore.Append(path, second);
+
+            Assert.Equal(new[] { first, second }, JsonlTradeStore.ReadAll(path));
+            var before = File.ReadAllBytes(path);
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                JsonlTradeStore.Append(path, Trade("invalid", 3, 1m) with { Volume = 0m }));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

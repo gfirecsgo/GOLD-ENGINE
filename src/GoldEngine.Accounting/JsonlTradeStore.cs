@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 
 namespace GoldEngine.Accounting;
 
@@ -20,6 +21,30 @@ public static class JsonlTradeStore
         }
 
         File.WriteAllLines(path, validated.Select(SerializeLine), new System.Text.UTF8Encoding(false));
+    }
+
+    /// <summary>Appends one validated trade as a UTF-8 JSON Lines record.</summary>
+    public static void Append(string path, SimulatedTrade trade)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var line = SerializeLine(trade);
+        var bytes = Encoding.UTF8.GetBytes(line + "\n");
+
+        using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        var length = stream.Length;
+        if (length > 0)
+        {
+            stream.Position = length - 1;
+            if (stream.ReadByte() != '\n')
+            {
+                stream.Position = length;
+                stream.WriteByte((byte)'\n');
+            }
+        }
+
+        stream.Position = stream.Length;
+        stream.Write(bytes);
+        stream.Flush();
     }
 
     public static IReadOnlyList<SimulatedTrade> ReadAll(string path)

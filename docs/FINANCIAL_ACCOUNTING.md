@@ -23,4 +23,4 @@
 
 ## JSON Lines
 
-`JsonlTradeStore` writes one UTF-8 JSON object per line using `System.Text.Json` and reads records strictly. Blank, malformed, or invalid records cause a `FormatException` with the line number; records are not silently skipped.
+`JsonlTradeStore` writes one UTF-8 JSON object per line using `System.Text.Json`, can replace a full file or append one validated trade, and reads records strictly. Append adds a line separator if the existing final record had no trailing newline. Blank, malformed, or invalid records cause a `FormatException` with the line number; records are not silently skipped.
