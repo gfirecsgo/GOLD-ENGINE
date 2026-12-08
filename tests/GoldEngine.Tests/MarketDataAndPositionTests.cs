@@ -150,6 +150,54 @@ public sealed class PositionRulesTests
         Assert.Equal(PositionExitReason.TakeProfit, exit.Reason);
         Assert.Equal(101m, exit.FillPrice);
     }
+
+    [Fact]
+    public void QuoteBasedLongExitUsesBidAndExplicitTimestamp()
+    {
+        var exit = PositionRules.EvaluateQuoteExit(
+            Position(TradeSide.Buy, 99m, target: 102m),
+            bid: 98.99m,
+            ask: 99.01m,
+            NextCandleTime);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.StopLoss, exit.Reason);
+        Assert.Equal(98.99m, exit.FillPrice);
+    }
+
+    [Fact]
+    public void QuoteBasedShortExitUsesAsk()
+    {
+        var exit = PositionRules.EvaluateQuoteExit(
+            Position(TradeSide.Sell, 101m, target: 98m),
+            bid: 101.99m,
+            ask: 102.01m,
+            NextCandleTime);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.StopLoss, exit.Reason);
+        Assert.Equal(102.01m, exit.FillPrice);
+    }
+
+    [Fact]
+    public void QuoteBasedExitDoesNotEvaluateEntryTimestamp()
+    {
+        var exit = PositionRules.EvaluateQuoteExit(
+            Position(TradeSide.Buy, 99m),
+            bid: 98m,
+            ask: 98.02m,
+            T0);
+
+        Assert.Null(exit);
+    }
+
+    [Fact]
+    public void QuoteBasedExitRejectsInvalidBidAsk()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PositionRules.EvaluateQuoteExit(
+                Position(TradeSide.Buy, 99m), bid: 100m, ask: 99.99m, NextCandleTime));
+    }
 }
 
 public sealed class InstrumentSpecificationTests
