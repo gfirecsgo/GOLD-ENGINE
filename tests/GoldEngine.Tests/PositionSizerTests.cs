@@ -259,4 +259,3 @@ public sealed class PositionSizerTests
         Assert.Equal(5m, result.Volume);
     }
 }
-

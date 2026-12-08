@@ -69,4 +69,3 @@ public static class PositionSizer
 
     private static SizingResult Reject(string reasonCode) => new(false, 0m, 0m, reasonCode);
 }
-
