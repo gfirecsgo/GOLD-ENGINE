@@ -1,6 +1,5 @@
 using GoldEngine.Core;
 using GoldEngine.Execution;
-using GoldEngine.PositionManager;
 
 namespace GoldEngine.Tests;
 
@@ -23,7 +22,7 @@ public sealed class StopReversalSimulatorTests
         var state = _simulator.Start(TradeSide.Buy, 0.01m, Options());
 
         var decision = _simulator.OnExit(
-            state, PositionExitReason.StopLoss, -1m, Options());
+            state, RecoveryExitReason.StopLoss, -1m, Options());
 
         Assert.True(decision.ShouldOpenNextPosition);
         Assert.Equal(TradeSide.Sell, decision.NextSide);
@@ -40,7 +39,7 @@ public sealed class StopReversalSimulatorTests
         var options = Options(reversal: false, martingale: true);
         var state = _simulator.Start(TradeSide.Sell, 0.01m, options);
 
-        var decision = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var decision = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         Assert.Equal(TradeSide.Sell, decision.NextSide);
         Assert.Equal(0.02m, decision.NextVolume);
@@ -52,7 +51,7 @@ public sealed class StopReversalSimulatorTests
         var options = Options(reversal: true, martingale: false);
         var state = _simulator.Start(TradeSide.Buy, 0.03m, options);
 
-        var decision = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var decision = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         Assert.Equal(TradeSide.Sell, decision.NextSide);
         Assert.Equal(0.03m, decision.NextVolume);
@@ -63,10 +62,10 @@ public sealed class StopReversalSimulatorTests
     {
         var options = Options();
         var state = _simulator.Start(TradeSide.Buy, 0.01m, options);
-        var afterStop = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var afterStop = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         var decision = _simulator.OnExit(
-            afterStop.NextState, PositionExitReason.TakeProfit, 2m, options);
+            afterStop.NextState, RecoveryExitReason.TakeProfit, 2m, options);
 
         Assert.False(decision.ShouldOpenNextPosition);
         Assert.Null(decision.NextSide);
@@ -83,10 +82,10 @@ public sealed class StopReversalSimulatorTests
     {
         var options = Options(maxLevels: 1);
         var state = _simulator.Start(TradeSide.Buy, 0.01m, options);
-        var first = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var first = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         var decision = _simulator.OnExit(
-            first.NextState, PositionExitReason.StopLoss, -1m, options);
+            first.NextState, RecoveryExitReason.StopLoss, -1m, options);
 
         Assert.False(decision.ShouldOpenNextPosition);
         Assert.True(decision.IsHalted);
@@ -100,7 +99,7 @@ public sealed class StopReversalSimulatorTests
         var options = Options(maxVolume: 0.015m);
         var state = _simulator.Start(TradeSide.Buy, 0.01m, options);
 
-        var decision = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var decision = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         Assert.False(decision.ShouldOpenNextPosition);
         Assert.True(decision.IsHalted);
@@ -113,7 +112,7 @@ public sealed class StopReversalSimulatorTests
         var options = Options(maxLoss: 5m);
         var state = _simulator.Start(TradeSide.Buy, 0.01m, options);
 
-        var decision = _simulator.OnExit(state, PositionExitReason.StopLoss, -5m, options);
+        var decision = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -5m, options);
 
         Assert.False(decision.ShouldOpenNextPosition);
         Assert.True(decision.IsHalted);
@@ -127,7 +126,7 @@ public sealed class StopReversalSimulatorTests
         var options = Options(reversal: false, martingale: false);
         var state = _simulator.Start(TradeSide.Buy, 0.01m, options);
 
-        var decision = _simulator.OnExit(state, PositionExitReason.StopLoss, -1m, options);
+        var decision = _simulator.OnExit(state, RecoveryExitReason.StopLoss, -1m, options);
 
         Assert.False(decision.ShouldOpenNextPosition);
         Assert.Equal("RECOVERY_DISABLED", decision.ReasonCode);

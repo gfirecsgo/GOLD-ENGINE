@@ -1,7 +1,12 @@
 using GoldEngine.Core;
-using GoldEngine.PositionManager;
 
 namespace GoldEngine.Execution;
+
+public enum RecoveryExitReason
+{
+    StopLoss,
+    TakeProfit
+}
 
 /// <summary>
 /// Explicitly opt-in, local-only recovery experiment. This type cannot submit orders.
@@ -73,7 +78,7 @@ public sealed class StopReversalSimulator
 
     public RecoveryDecision OnExit(
         RecoverySequenceState state,
-        PositionExitReason exitReason,
+        RecoveryExitReason exitReason,
         decimal realizedNetPnl,
         RecoverySequenceOptions options)
     {
@@ -89,7 +94,7 @@ public sealed class StopReversalSimulator
         if (!Enum.IsDefined(exitReason))
             throw new ArgumentOutOfRangeException(nameof(exitReason));
 
-        if (exitReason == PositionExitReason.TakeProfit)
+        if (exitReason == RecoveryExitReason.TakeProfit)
         {
             var reset = state with
             {
