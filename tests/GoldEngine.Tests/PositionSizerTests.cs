@@ -197,6 +197,30 @@ public sealed class PositionSizerTests
     }
 
     [Fact]
+    public void VolumeStepIsAnchoredAtMinimumVolume()
+    {
+        var spec = Spec(minimumVolume: 0.25m, volumeStep: 0.10m);
+
+        var result = Buy(100m, 99m, 39m, spec: spec); // raw 0.39 -> allowed 0.35
+
+        Assert.True(result.CanTrade);
+        Assert.Equal(0.35m, result.Volume);
+        Assert.Equal(35m, result.EstimatedLoss);
+    }
+
+    [Fact]
+    public void MaximumVolumeCapIsFlooredOnMinimumAnchoredStep()
+    {
+        var spec = Spec(minimumVolume: 0.25m, volumeStep: 0.10m) with { MaximumVolume = 0.43m };
+
+        var result = Buy(100m, 99m, 45m, spec: spec); // cap 0.43 -> allowed 0.35
+
+        Assert.True(result.CanTrade);
+        Assert.Equal(0.35m, result.Volume);
+        Assert.Equal("VOLUME_CAPPED_AT_MAXIMUM", result.ReasonCode);
+    }
+
+    [Fact]
     public void BudgetBelowMinimumVolumeIsRejected()
     {
         var result = Buy(100m, 99m, 0.99m);
@@ -235,3 +259,4 @@ public sealed class PositionSizerTests
         Assert.Equal(5m, result.Volume);
     }
 }
+
