@@ -1,10 +1,10 @@
 # GOLD ENGINE
 
-Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.NET.
+Advanced algorithmic trading research engine for Forex, initially focused on XAUUSD, built with C#/.NET.
 
 ## Objectives
 - Research and implement the Fimathe methodology, including its Costurada reversal concept.
-- Connect to MetaTrader 5 through a properly validated StockSharp integration.
+- Connect to MetaTrader 5 through a properly validated market-data-only integration.
 - Provide deterministic backtesting, paper simulation, risk controls, position management, and auditable decisions.
 - Keep strategy rules explicit, testable, and traceable to validated source material.
 
@@ -12,19 +12,53 @@ Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.N
 **Research / simulation only. Live order execution is disabled and out of scope until explicitly authorized.** No real-account credentials or trading secrets belong in this repository.
 
 ## Current assumptions
-- Instrument: XAUUSD.
+- Instrument scope: Forex; initial reference symbol XAUUSDm.
 - Broker/platform target: Hantec Markets via MetaTrader 5.
 - Language/runtime: C# / .NET.
-- Initial research timeframes H1/M15 are provisional and must be validated.
+- Timeframes and session rules are provisional and must be validated.
 - Broker-specific contract size, tick value, volume limits, margin, sessions, fees, and swap must be read from the actual MT5 symbol specification; never hard-code assumed values.
 
 ## Repository map
-- `src/`: application and domain projects.
-- `tests/`: automated tests.
-- `docs/`: strategy rulebook, architecture, risk, and execution constraints.
+- src/: application and domain projects.
+- tests/: automated tests.
+- docs/: strategy rulebook, architecture, risk, execution, and integration constraints.
 
 ## Development status
-This repository starts with architecture and rule documentation. No profitable performance is claimed. Strategy fidelity is incomplete until all ambiguous Fimathe rules are confirmed against the user's primary course materials and chart examples.
+The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, a validating read-only MT5 market-data boundary, and deterministic historical-candle replay infrastructure.
 
-## Build
-The initial .NET 10 solution scaffold is present, including separate Fimathe and Costurada engines, a risk guard, a simulation executor, a read-only MT5 adapter contract, and an xUnit test project. Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. StockSharp package references and live MT5 connectivity are deferred until connector licensing, package versions, and read-only behavior are verified. Build/test execution has not yet been run in this environment.
+Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. The MT5 adapter currently provides a narrow transport contract and validation layer; it is **not** a live-connected MT5/StockSharp bridge. StockSharp package references and broker connectivity remain deferred until a market-data-only session can be independently verified. The connector must not expose transaction or order capabilities.
+
+An isolated `StopReversalSimulator` now models optional stop-triggered direction reversal and martingale volume progression with explicit level, volume, and cumulative-loss ceilings. It is not connected to the Fimathe or Costurada decision engines and does not submit orders.
+
+`FinancialBacktestRunner` connects validated historical candle replay to the isolated accounting module through caller-supplied callbacks. Its comparison mode evaluates named variants sequentially against the same candle stream; callbacks provide closed simulated trades, while the runner generates no signals and infers no fills.
+
+`HistoricalCandleCsvReader` parses strict OHLCV CSV files, `HistoricalBacktestRunner` drives one caller-supplied strategy callback per candle with an explicit Bid/Ask quote, and `HistoricalTradeLifecycle` opens and closes one simulated position at a time from those quotes. Closed trades use `SimulatedTradeCalculator`, which records spread, realized tick-rounded slippage and commissions as explicit costs.
+
+No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
+
+## Research and experiment documentation
+- docs/FIMATHE_KNOWLEDGE_BASE.md: evidence and known methodology concepts.
+- docs/FIMATHE_PUBLIC_RESEARCH.md: public-source research register.
+- docs/FIMATHE_VERSION_MATRIX.md: separation of Classic CR/ZN, Cycle Theory, PCM M5, CA/C1/C2 and management families.
+- docs/PCM_M5_XAUUSD_RESEARCH.md: preliminary PCM M5/XAUUSD evidence register, open questions and acceptance criteria.
+- docs/THIRD_PARTY_PCM_IMPLEMENTATION_COMPARISON.md: third-party implementation claims, separated from creator-canonical rules.
+- docs/CREATOR_PCM_FOLLOWUP_LESSON_QUEUE.md: creator-channel lesson metadata prioritized for primary-source review.
+- docs/H1M1_STOP_REVERSAL_MARTINGALE_EXPERIMENT.md: isolated H1M1-style reversal and martingale simulation contract.
+- docs/FINANCIAL_ACCOUNTING.md: explicit closed-trade accounting, metric semantics, and JSONL persistence.
+- docs/FINANCIAL_BACKTEST_REPLAY.md: callback boundary between validated candle replay and financial accounting.
+- docs/HISTORICAL_REPLAY.md: CSV contract, quote-driven runner and simulated trade lifecycle.
+- docs/INTEGRATION_STATUS.md: what is integrated, what works, what is pending, and the open-PR map.
+
+## Build and test
+
+    dotnet restore GOLD-ENGINE.slnx
+    dotnet build GOLD-ENGINE.slnx -c Release
+    dotnet test GOLD-ENGINE.slnx -c Release
+
+GitHub Actions runs restore, build, and tests on every branch push and every pull request.
+
+## Release status (research v1)
+- **Ready for:** research and historical backtesting of a strategy callback that *you* supply, with explicit Bid/Ask quotes and broker symbol metadata.
+- **Not ready for:** paper trading on live data (no live MT5/StockSharp feed exists), or any live trading (order execution is out of scope).
+- **No strategy signals:** Fimathe returns NoTrade and Costurada stays Pending until rules are validated against primary sources.
+- See `docs/INTEGRATION_STATUS.md` for the full pending list.

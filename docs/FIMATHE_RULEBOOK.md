@@ -2,6 +2,8 @@
 
 **Status: incomplete. Ambiguous rules are disabled, not guessed.**
 
+See [FIMATHE_KNOWLEDGE_BASE.md](FIMATHE_KNOWLEDGE_BASE.md) for the rule register (Known / Interpretation / Pending), the gap analysis against the code, and proposed tests.
+
 ## Concepts represented
 - Canal de Referência (CR).
 - Zona Neutra (ZN).

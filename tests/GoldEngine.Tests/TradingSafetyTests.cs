@@ -12,7 +12,7 @@ public sealed class TradingSafetyTests
     [Fact]
     public void InvalidCandleIsRejected()
     {
-        var candle = new Candle(DateTimeOffset.UtcNow, 100m, 95m, 98m, 97m, 1m);
+        var candle = new Candle(TestData.T0, 100m, 95m, 98m, 97m, 1m);
         Assert.False(CandleValidation.IsUsable(candle));
     }
 
@@ -22,10 +22,12 @@ public sealed class TradingSafetyTests
         var analyzer = new FimatheAnalyzer();
         var context = new FimatheContext(
             new ReferenceChannel(2000m, 2010m),
-            NeutralZoneConfirmed: false,
             TrendConfirmed: true,
-            EntryRuleValidated: false,
-            CosturadaRuleValidated: false);
+            PriceInsideNeutralZone: false,
+            PriceLevelConditionValidated: true,
+            ClosedCandleBreakoutConfirmed: true,
+            PullbackRequirementSatisfied: true,
+            EntryRuleValidated: false);
 
         var decision = analyzer.Evaluate(context);
 
@@ -36,51 +38,38 @@ public sealed class TradingSafetyTests
     [Fact]
     public void StopHitAloneDoesNotCreateCosturadaSignal()
     {
-        var engine = new CosturadaEngine();
-        engine.OnStopHit(TradeSide.Buy);
+        var engine = new CosturadaEngine("TEST.SYM", CosturadaRuleStatus.ConfirmedByOwner);
+        engine.OnStopHit(new StopEvent("TEST.SYM", TradeSide.Buy, 99m, TestData.T0));
 
         Assert.Equal(CosturadaState.AwaitingQualifiedOppositeSetup, engine.State);
-        var result = engine.Evaluate(new CosturadaCandidate(
-            TradeSide.Sell,
-            ClosedCandleConfirmedBeyondNeutralZone: false,
-            OppositeFimatheEntryRuleValidated: true));
+        var result = engine.Evaluate(CosturadaEngineTests.Candidate(TradeSide.Sell, closed: false));
 
         Assert.False(result.IsEligible);
-        Assert.Equal("COSTURADA_ZN_NOT_CONFIRMED", result.ReasonCode);
+        Assert.Equal("COSTURADA_CANDLE_NOT_CLOSED", result.ReasonCode);
     }
 
     [Fact]
-    public void CosturadaRequiresIndependentOppositeEntryValidation()
+    public void CosturadaRequiresApprovedOppositeFimatheSetup()
     {
-        var engine = new CosturadaEngine();
-        engine.OnStopHit(TradeSide.Buy);
+        var engine = new CosturadaEngine("TEST.SYM", CosturadaRuleStatus.ConfirmedByOwner);
+        engine.OnStopHit(new StopEvent("TEST.SYM", TradeSide.Buy, 99m, TestData.T0));
 
-        var result = engine.Evaluate(new CosturadaCandidate(
-            TradeSide.Sell,
-            ClosedCandleConfirmedBeyondNeutralZone: true,
-            OppositeFimatheEntryRuleValidated: false));
+        var result = engine.Evaluate(CosturadaEngineTests.Candidate(TradeSide.Sell, fimatheApproved: false));
 
         Assert.False(result.IsEligible);
-        Assert.Equal("COSTURADA_ENTRY_NOT_VALIDATED", result.ReasonCode);
+        Assert.Equal("COSTURADA_FIMATHE_NOT_APPROVED", result.ReasonCode);
     }
 
     [Fact]
-    public void QualifiedCosturadaIsSignalOnlyAndCanBeConsumedOnce()
+    public void CosturadaFailsClosedWhileRulesArePending()
     {
-        var engine = new CosturadaEngine();
-        engine.OnStopHit(TradeSide.Buy);
+        var engine = new CosturadaEngine("TEST.SYM");
+        engine.OnStopHit(new StopEvent("TEST.SYM", TradeSide.Buy, 99m, TestData.T0));
 
-        var candidate = new CosturadaCandidate(
-            TradeSide.Sell,
-            ClosedCandleConfirmedBeyondNeutralZone: true,
-            OppositeFimatheEntryRuleValidated: true);
+        var result = engine.Evaluate(CosturadaEngineTests.Candidate(TradeSide.Sell));
 
-        var result = engine.Evaluate(candidate);
-
-        Assert.True(result.IsEligible);
-        Assert.Equal(TradeSide.Sell, result.EligibleSide);
-        Assert.Equal(CosturadaState.Idle, engine.State);
-        Assert.False(engine.Evaluate(candidate).IsEligible);
+        Assert.False(result.IsEligible);
+        Assert.Equal("COSTURADA_RULES_PENDING", result.ReasonCode);
     }
 
     [Fact]
@@ -98,8 +87,7 @@ public sealed class TradingSafetyTests
     [Fact]
     public void PositionSizerRejectsWhenMinimumVolumeExceedsRiskBudget()
     {
-        var spec = new InstrumentSpecification("XAUUSD", 100m, 0.01m, 1m, 0.01m, 0.01m);
-        var result = PositionSizer.Calculate(spec, 2000m, 1990m, 2.50m);
+        var result = PositionSizer.Calculate(TestData.Spec(), TradeSide.Buy, 2000m, 1990m, 2.50m);
 
         Assert.False(result.CanTrade);
         Assert.Equal("MIN_VOLUME_EXCEEDS_RISK_BUDGET", result.ReasonCode);
@@ -110,12 +98,14 @@ public sealed class TradingSafetyTests
     {
         var executor = new SimulationExecutor();
         var intent = new TradeIntent(
-            "XAUUSD", TradeSide.Buy, 2000m, 1995m, null, 0.01m,
-            DateTimeOffset.UtcNow, "TEST", "Unit test simulated intent.");
+            "TEST.SYM", TradeSide.Buy, 100m, 99m, null, 0.01m,
+            TestData.T0, "TEST", "Unit test simulated intent.");
 
-        var fill = executor.Fill(intent, 0.20m, DateTimeOffset.UtcNow);
+        var fill = executor.Fill(
+            intent, TestData.Spec(), 99.99m, 100.01m,
+            2m, 0m, TestData.T0, ExecutionMode.Backtest);
 
-        Assert.Equal(2000.20m, fill.FillPrice);
-        Assert.Equal("SIMULATION", fill.ExecutionMode);
+        Assert.Equal(100.03m, fill.FillPrice);
+        Assert.Equal(ExecutionMode.Backtest, fill.Mode);
     }
 }
