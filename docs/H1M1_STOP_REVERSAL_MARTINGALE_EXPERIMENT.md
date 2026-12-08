@@ -59,8 +59,6 @@ All monetary inputs are caller-supplied net P/L in account currency. The compone
 
 Closed-trade accounting, JSONL persistence, deterministic replay integration, and generic same-candle scenario comparison are implemented. Before interpreting performance, supply validated strategy callbacks and test on out-of-sample historical Forex data with actual bid/ask and symbol/account specifications for spread, commission, slippage, swap, gaps, margin, and volume constraints. Compare fixed lot, risk-based lot, reversal-only, martingale-only, and combined variants only when their rules and inputs are explicitly defined. Report drawdown and tail-loss behaviour, not just win rate or gross return. No profitability claim is made.
 
-
-
 ## Public web research
 
 A review of publicly accessible material found the H1M1 PRO product page, which describes automatic execution in MetaTrader 5, says the product is for CENT accounts, and shows selected Copytrader Sniper history snapshots. The page also says results in a user's account can vary with lot size, settings, and broker execution. The public page does not disclose the exact channel, entry, stop, target, time-window, reset, or volume-escalation formulas, and selected screenshots are not a complete independently auditable trade ledger. See [the H1M1 PRO page](https://h1m1pro.com.br/).
@@ -68,4 +66,3 @@ A review of publicly accessible material found the H1M1 PRO product page, which 
 The [MetaTrader 5 Strategy Tester documentation](https://www.metatrader5.com/en/terminal/help/algotrading/testing) describes real-tick testing, forward periods, and execution-delay simulation. It also cautions that pip-only profit calculation omits swap and commission and does not perform margin control; that mode is therefore only a rough preliminary estimate. These are testing capabilities, not evidence that the H1M1's own backtest used them.
 
 The general risk of doubling after losses is not specific to this product. A peer-reviewed analysis of martingale systems explains how a high probability of small gains can coexist with large tail losses under finite stopping limits; its casino model is not a performance estimate for H1M1 or Forex. See [The martingale index: A measure of self-deception in betting and finance](https://www.cambridge.org/core/journals/judgment-and-decision-making/article/martingale-index-a-measure-of-self-deception-in-betting-and-finance/E7681FC6795B454F83EA76EEA4F53D73).
-
