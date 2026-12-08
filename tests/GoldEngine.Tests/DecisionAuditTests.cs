@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GoldEngine.Core;
 using GoldEngine.Costurada;
 using GoldEngine.Fimathe;
@@ -62,6 +63,32 @@ public sealed class DecisionAuditTests
         Assert.Contains("C-4", record.RuleIds);
         Assert.Equal("paper-config-v3", record.ConfigurationVersion);
         Assert.Equal(TestData.T0, record.TimestampUtc);
+    }
+
+    [Fact]
+    public void JsonLinesAuditSinkPersistsOneRecordPerDecision()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"gold-engine-audit-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            var audit = new JsonLinesDecisionAuditLog(path);
+            var record = new DecisionAuditRecord(
+                TestData.T0, "FIMATHE", "{\"price\":100}", ["F-1", "E-1"],
+                "FIMATHE_SIGNAL_ENGINE_PENDING", DecisionStatus.NoTrade, "test-config");
+
+            audit.Append(record);
+
+            var line = Assert.Single(File.ReadAllLines(path));
+            using var json = JsonDocument.Parse(line);
+            Assert.Equal("FIMATHE", json.RootElement.GetProperty("Operation").GetString());
+            Assert.Equal("FIMATHE_SIGNAL_ENGINE_PENDING", json.RootElement.GetProperty("ReasonCode").GetString());
+            Assert.Equal("test-config", json.RootElement.GetProperty("ConfigurationVersion").GetString());
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
     }
 
     [Fact]

@@ -23,7 +23,7 @@
 - Every decision returned by StrategyDecisionService is appended to an audit sink before being returned.
 - Records include UTC timestamp from injected TimeProvider, serialized inputs, rule/gate IDs, reason code, status, and explicit configuration version.
 - Audit write failure prevents the decision from being returned downstream.
-- The current in-memory audit sink is suitable for tests and local research; durable persistence is a later infrastructure decision.
+- JsonLinesDecisionAuditLog provides append-only UTF-8 JSONL persistence and flushes each record to disk; InMemoryDecisionAuditLog is intended for tests and short-lived research.
 - Direct low-level analyzers remain pure decision components; production callers should use StrategyDecisionService as the audited orchestration boundary.
 
 ## Lifecycle

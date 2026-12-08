@@ -4,23 +4,32 @@
 - Deterministic, event-driven processing.
 - Separate market data, strategy, risk, execution, and position management.
 - The same strategy logic should be reusable for historical replay and paper simulation.
-- Every decision must be explainable and auditable.
+- Every strategy decision must be explainable and auditable.
 - Live order submission is explicitly excluded from the initial implementation.
 
 ## Projects
-- `GoldEngine.Core`: shared domain types and trade intents.
+- `GoldEngine.Core`: shared domain types, trade intents, and audit contracts/sinks.
 - `GoldEngine.MarketData`: candle and instrument metadata contracts.
 - `GoldEngine.Fimathe`: Fimathe concepts and rule evaluation boundary.
+- `GoldEngine.Costurada`: fail-closed Costurada eligibility state machine.
 - `GoldEngine.Risk`: sizing and pre-trade risk validation.
-- `GoldEngine.Strategy`: orchestration of Fimathe signals and risk checks.
+- `GoldEngine.Strategy`: audited orchestration of Fimathe signals and risk checks.
 - `GoldEngine.Execution`: simulation-only fills.
-- `GoldEngine.PositionManager`: simulated position state and stop progression.
+- `GoldEngine.PositionManager`: simulated position state and stop/target evaluation.
 - `GoldEngine.Session`: session and rollover policy boundary.
-- `GoldEngine.Tests`: automated tests.
+- `GoldEngine.MT5`: read-only MT5 market-data adapter contract.
+- `GoldEngine.Tests`: automated behaviour and architecture-safety tests.
 - `GoldEngine.Dashboard`: future visualization project.
 
 ## Data flow
-Market data -> normalized candles -> Fimathe analysis -> strategy intent -> risk approval -> simulation fill -> position manager -> audit record.
+Market data -> normalized candles -> Fimathe analysis -> strategy decision + audit record -> risk approval -> simulation fill -> position manager.
+
+## Decision audit and time
+- StrategyDecisionService is the audited decision boundary. It receives an injected `TimeProvider`, audit sink, and explicit configuration version.
+- Every completed Fimathe or Costurada decision is serialized with its inputs, rule IDs, reason code, status, UTC timestamp, and config version.
+- `JsonLinesDecisionAuditLog` appends and flushes each record; `InMemoryDecisionAuditLog` supports tests.
+- If audit persistence fails, the service throws and does not return the decision downstream.
+- Tests use a fixed TimeProvider; strategy code and tests must not read the wall clock directly.
 
 ## Modes
 1. Research / historical replay.
@@ -29,10 +38,10 @@ Market data -> normalized candles -> Fimathe analysis -> strategy intent -> risk
 4. Live: not implemented and disabled by design.
 
 ## MT5 / StockSharp boundary
-StockSharp's MT5 connector requires its terminal-side Expert Advisor/bridge and connector configuration. The official documentation describes separate market-data and transaction connections and a default MT5 bridge port of 23001. The first adapter must be read-only and must not expose order-registration methods to the strategy layer. See https://doc.stocksharp.com/en/topics/api/connectors/forex/metatrader.
+The first adapter must be read-only and must not expose order-registration methods or StockSharp transaction types to the strategy layer. The MT5 contract currently exposes only connection, symbol specification, and candle subscription.
 
 ## Numeric policy
 Use `decimal` for prices, volume, and monetary calculations. Do not assume XAUUSD contract size, tick value, minimum lot, lot step, margin, swap, or trading hours. Read them from the connected broker's symbol specification and validate them before sizing.
 
 ## Safety
-No credentials in source control. No live execution adapter. Any future live capability requires a separate explicit authorization and review.
+Architecture tests reject public order-submission/management methods, StockSharp transaction types, and indicator dependencies in Fimathe/Costurada/Strategy. No credentials in source control. No live execution adapter. Any future live capability requires a separate explicit authorization and review.
