@@ -75,10 +75,15 @@ public sealed class ArchitectureSafetyTests
             typeof(StrategyDecisionService).Assembly
         };
 
-        var violations = protectedAssemblies
+        var typeViolations = protectedAssemblies
             .SelectMany(assembly => assembly.GetTypes().Concat(GetPublicApiTypes(assembly).SelectMany(ExpandType)))
             .Where(IsIndicatorType)
-            .Select(type => type.FullName)
+            .Select(type => type.FullName);
+        var packageViolations = protectedAssemblies
+            .SelectMany(assembly => assembly.GetReferencedAssemblies())
+            .Where(reference => reference.Name?.Contains("Indicator", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(reference => reference.FullName);
+        var violations = typeViolations.Concat(packageViolations)
             .Distinct()
             .ToArray();
 

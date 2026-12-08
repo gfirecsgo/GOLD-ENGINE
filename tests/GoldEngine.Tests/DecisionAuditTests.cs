@@ -59,6 +59,8 @@ public sealed class DecisionAuditTests
         Assert.Equal("COSTURADA", record.Operation);
         Assert.Contains("TEST.SYM", record.InputsJson);
         Assert.Contains("RiskRequest", record.InputsJson);
+        Assert.Contains("RuleStatus", record.InputsJson);
+        Assert.Contains("Pending", record.InputsJson);
         Assert.Contains("C-3", record.RuleIds);
         Assert.Contains("C-4", record.RuleIds);
         Assert.Equal("paper-config-v3", record.ConfigurationVersion);

@@ -17,7 +17,7 @@ public sealed class StrategyDecisionService
         ["F-1", "F-2", "ZN-1", "ZN-2", "E-1", "E-2", "E-3"];
 
     private static readonly string[] CosturadaRuleIds =
-        ["C-1", "C-2", "C-3", "C-4", "C-7", "R-2"];
+        ["C-1", "C-2", "C-3", "C-4", "C-7", "R-1", "R-2"];
 
     private readonly FimatheAnalyzer _analyzer;
     private readonly IDecisionAuditLog _auditLog;
@@ -70,6 +70,7 @@ public sealed class StrategyDecisionService
         {
             EngineSymbol = engine.Symbol,
             EngineStateBeforeEvaluation = engine.State,
+            RuleStatus = engine.RuleStatus,
             RecordedStops = engine.RecordedStops,
             Candidate = candidate,
             Limits = limits,

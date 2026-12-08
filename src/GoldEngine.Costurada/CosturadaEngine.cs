@@ -71,6 +71,8 @@ public sealed class CosturadaEngine
 
     public string Symbol { get; }
 
+    public CosturadaRuleStatus RuleStatus => _ruleStatus;
+
     public CosturadaState State { get; private set; } = CosturadaState.Idle;
 
     /// <summary>Stops recorded since the last Idle state, oldest first.</summary>
