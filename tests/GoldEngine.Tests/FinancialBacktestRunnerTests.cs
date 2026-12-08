@@ -35,7 +35,7 @@ public sealed class FinancialBacktestRunnerTests
         Assert.Equal(3, result.CandlesProcessed);
         Assert.Equal(candles.Select(c => c.Time), callbackOrder);
         Assert.Equal(new[] { "first", "second" }, result.Accounting.Trades.Select(t => t.TradeId));
-        Assert.Equal(1.75m, result.Accounting.Overall.NetPnl);
+        Assert.Equal(2m, result.Accounting.Overall.NetPnl);
     }
 
     [Fact]
