@@ -9,6 +9,7 @@ public sealed record SimulatedTrade(
     string Symbol,
     string AccountCurrency,
     TradeSide Side,
+    decimal Volume,
     DateTimeOffset EntryTime,
     DateTimeOffset ExitTime,
     decimal EntryPrice,
@@ -39,6 +40,8 @@ public sealed record SimulatedTrade(
             throw new ArgumentException("Account currency is required.", nameof(AccountCurrency));
         if (!Enum.IsDefined(Side))
             throw new ArgumentOutOfRangeException(nameof(Side));
+        if (Volume <= 0m)
+            throw new ArgumentOutOfRangeException(nameof(Volume), "Trade volume must be positive.");
         if (EntryTime == default || ExitTime == default)
             throw new ArgumentException("Entry and exit times are required.");
         if (ExitTime < EntryTime)

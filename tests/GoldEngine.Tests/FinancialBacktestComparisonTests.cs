@@ -102,7 +102,7 @@ public sealed class FinancialBacktestComparisonTests
     }
 
     private static SimulatedTrade Trade(string id, decimal netPnl) =>
-        new(id, "TEST", "USD", TradeSide.Buy, TestData.T0, TestData.T0.AddMinutes(1),
+        new(id, "TEST", "USD", TradeSide.Buy, 0.01m, TestData.T0, TestData.T0.AddMinutes(1),
             100m, 101m, netPnl, 0m, 0m, 0m, "provided", "provided");
 
     private static async IAsyncEnumerable<Candle> Stream(

@@ -95,7 +95,7 @@ public sealed class FinancialBacktestRunnerTests
         DateTimeOffset exit,
         decimal netPnl,
         decimal commission = 0m) =>
-        new(id, "TEST", "USD", TradeSide.Buy, TestData.T0, exit, 100m, 101m,
+        new(id, "TEST", "USD", TradeSide.Buy, 0.01m, TestData.T0, exit, 100m, 101m,
             netPnl + commission, 0m, commission, 0m, "provided", "provided");
 
     private static async IAsyncEnumerable<Candle> Stream(

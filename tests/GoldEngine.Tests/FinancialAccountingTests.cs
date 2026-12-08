@@ -17,7 +17,7 @@ public sealed class FinancialAccountingTests
         decimal swap = 0m,
         decimal fees = 0m,
         string session = "session-a") =>
-        new(id, "TEST", "USD", TradeSide.Buy, T0, T0.AddMinutes(exitMinute), 100m, 101m,
+        new(id, "TEST", "USD", TradeSide.Buy, 0.01m, T0, T0.AddMinutes(exitMinute), 100m, 101m,
             gross, spread, commission, slippage, session, "manual", swap, fees);
 
     [Fact]
@@ -107,6 +107,7 @@ public sealed class FinancialAccountingTests
             Trade("same", 1, 1m), Trade("same", 2, 1m)
         }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Trade("cost", 1, 1m, spread: -1m).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (Trade("volume", 1, 1m) with { Volume = 0m }).Validate());
     }
 
     [Fact]

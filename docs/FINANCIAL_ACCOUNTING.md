@@ -5,10 +5,11 @@
 ## Input and cost semantics
 
 - Each trade carries an explicit account-currency label. A report rejects mixed currencies rather than adding unlike amounts. No FX conversion, price-times-contract calculation, margin model, or broker fee schedule is inferred.
+- Each trade records its positive decimal volume for audit and scenario comparison. Volume is not converted or checked against broker lot steps, and it does not participate in PnL calculations.
 - The caller supplies gross PnL in the labeled account currency. Spread, commission, slippage, swap, and other fees are explicit non-negative monetary costs in that same currency. Net PnL is gross PnL minus all costs.
 - Entry/exit prices are retained as decimal audit data; they do not produce PnL. Entry and exit timestamps, session label, and exit reason are supplied by the caller.
 - A session label is required and is never inferred from a timezone or market calendar. Duration is exit time minus entry time; zero duration is valid.
-- Invalid IDs, symbols, sides, times, prices, costs, session labels, and exit reasons are rejected. Duplicate trade IDs are rejected in reports.
+- Invalid IDs, symbols, sides, volume, times, prices, costs, session labels, and exit reasons are rejected. Duplicate trade IDs are rejected in reports.
 
 ## Report semantics
 
