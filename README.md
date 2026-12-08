@@ -24,7 +24,7 @@ Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.N
 - `docs/`: strategy rulebook, architecture, risk, execution, and integration constraints.
 
 ## Development status
-The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, and a validating read-only MT5 market-data boundary.
+The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, a validating read-only MT5 market-data boundary, and deterministic historical-candle replay infrastructure.
 
 Fimathe evaluation intentionally fails closed while exact entry rules remain unvalidated. The MT5 adapter currently provides a narrow transport contract and validation layer; it is **not** a live-connected MT5/StockSharp bridge. StockSharp package references and broker connectivity remain deferred until a market-data-only session can be independently verified. The connector must not expose transaction or order capabilities.
 
@@ -38,4 +38,4 @@ dotnet build GOLD-ENGINE.slnx -c Release
 dotnet test GOLD-ENGINE.slnx -c Release
 ```
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. The current Step 8 branch has passed CI with zero build warnings, zero build errors, and 321 passing tests.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 8 passed CI with zero build warnings, zero build errors, and 321 passing tests. Step 9 adds historical candle replay infrastructure; its CI result is pending.
