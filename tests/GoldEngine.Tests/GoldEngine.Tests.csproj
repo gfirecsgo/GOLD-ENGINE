@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/GoldEngine.Core/GoldEngine.Core.csproj" />
     <ProjectReference Include="../../src/GoldEngine.MarketData/GoldEngine.MarketData.csproj" />
+    <ProjectReference Include="../../src/GoldEngine.Backtesting/GoldEngine.Backtesting.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Fimathe/GoldEngine.Fimathe.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Risk/GoldEngine.Risk.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Execution/GoldEngine.Execution.csproj" />
