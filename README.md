@@ -19,9 +19,9 @@ Advanced algorithmic trading research engine for XAUUSD (Gold), built with C#/.N
 - Broker-specific contract size, tick value, volume limits, margin, sessions, fees, and swap must be read from the actual MT5 symbol specification; never hard-code assumed values.
 
 ## Repository map
-- \`src/\`: application and domain projects.
-- \`tests/\`: automated tests.
-- \`docs/\`: strategy rulebook, architecture, risk, execution, and integration constraints.
+- src/: application and domain projects.
+- tests/: automated tests.
+- docs/: strategy rulebook, architecture, risk, execution, and integration constraints.
 
 ## Development status
 The solution includes separate Fimathe and Costurada engines, a risk guard, a simulation executor with conservative fill/exit assumptions, decision auditing, architecture-safety tests, a validating read-only MT5 market-data boundary, and deterministic historical-candle replay infrastructure.
@@ -31,17 +31,16 @@ Fimathe evaluation intentionally fails closed while exact entry rules remain unv
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous Fimathe rules are confirmed against the user's primary course materials and chart examples.
 
 ## Research documentation
-- \`docs/FIMATHE_KNOWLEDGE_BASE.md\`: evidence and known methodology concepts.
-- \`docs/FIMATHE_PUBLIC_RESEARCH.md\`: public-source research register.
-- \`docs/FIMATHE_VERSION_MATRIX.md\`: separation of Classic CR/ZN, Cycle Theory, PCM M5, CA/C1/C2 and management families.
-- \`docs/PCM_M5_XAUUSD_RESEARCH.md\`: preliminary PCM M5/XAUUSD evidence register, open questions and acceptance criteria.
+- docs/FIMATHE_KNOWLEDGE_BASE.md: evidence and known methodology concepts.
+- docs/FIMATHE_PUBLIC_RESEARCH.md: public-source research register.
+- docs/FIMATHE_VERSION_MATRIX.md: separation of Classic CR/ZN, Cycle Theory, PCM M5, CA/C1/C2 and management families.
+- docs/PCM_M5_XAUUSD_RESEARCH.md: preliminary PCM M5/XAUUSD evidence register, open questions and acceptance criteria.
+- docs/PCM_M5_SOURCE_COMPARISON.md: distinction between creator material, independent XAUUSD examples, legacy CR/ZN lessons and third-party MT5 tools.
 
 ## Build and test
 
-\`\`\`bash
-dotnet restore GOLD-ENGINE.slnx
-dotnet build GOLD-ENGINE.slnx -c Release
-dotnet test GOLD-ENGINE.slnx -c Release
-\`\`\`
+    dotnet restore GOLD-ENGINE.slnx
+    dotnet build GOLD-ENGINE.slnx -c Release
+    dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 11 passed CI with zero build warnings, zero build errors, and 328 passing tests.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 12 passed CI with zero build warnings, zero build errors, and 328 passing tests.
