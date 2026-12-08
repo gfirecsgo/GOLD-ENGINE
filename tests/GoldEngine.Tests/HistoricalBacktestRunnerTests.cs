@@ -22,7 +22,7 @@ public sealed class HistoricalBacktestRunnerTests
             (candle, spec, _) =>
             {
                 callbacks++;
-                Assert.Equal(spec.Symbol, "TEST.SYM");
+                Assert.Equal("TEST.SYM", spec.Symbol);
                 return ValueTask.FromResult(new HistoricalBacktestEvent(
                     spec.Symbol, candle.Time, DecisionStatus.NoTrade, "TEST_NO_TRADE"));
             },
