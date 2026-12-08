@@ -38,6 +38,7 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/PCM_M5_SOURCE_COMPARISON.md: distinction between creator material, independent XAUUSD examples, legacy CR/ZN lessons and third-party MT5 tools.
 - docs/FIMATHE_CORE_AND_CYCLE_RESEARCH.md: evidence review of Classic CR/ZN, macro-to-micro, Cycle Theory, PCM M5, management and Costurada.
 - docs/CYCLE_THEORY_TRANSCRIPT_REVIEW.md: detailed review of the creator-attributed Cycle Theory transcript and its separation from PCM M5 and Costurada.
+- docs/PCM_M5_CREATOR_LESSON_REVIEW_QUEUE.md: creator PCM M5 lesson inventory, source-quality limits, prioritized review queue and acceptance criteria.
 
 ## Build and test
 
@@ -45,4 +46,4 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
     dotnet build GOLD-ENGINE.slnx -c Release
     dotnet test GOLD-ENGINE.slnx -c Release
 
-GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 14 is the current documentation research baseline; its CI passed. Step 15 adds source-review documentation only and does not change runtime behaviour.
+GitHub Actions runs restore, build, and tests on branch pushes and pull requests. Step 14 is the current documentation research baseline; its CI passed. Step 15 and Step 16 add source-review documentation only and do not change runtime behaviour.
