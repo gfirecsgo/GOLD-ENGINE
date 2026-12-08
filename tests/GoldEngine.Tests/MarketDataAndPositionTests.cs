@@ -46,17 +46,29 @@ public sealed class CandleValidationTests
         Assert.False(CandleValidation.IsUsable(Candle(0m, 0m, 0m, 0m)));
     }
 
-    [Fact(Skip = "Known gap (audit): negative Low is accepted. Fix with Core validation work.")]
+    [Fact]
     public void NegativeLowIsRejected()
     {
         Assert.False(CandleValidation.IsUsable(Candle(1m, 2m, -1m, 1m)));
+    }
+
+    [Fact]
+    public void ZeroLowIsRejected()
+    {
+        Assert.False(CandleValidation.IsUsable(Candle(1m, 2m, 0m, 1m)));
     }
 }
 
 public sealed class PositionRulesTests
 {
-    private static PositionState Position(TradeSide side, decimal stop, bool isOpen = true) =>
-        new("TEST.SYM", side, 100m, stop, 0.1m, T0, isOpen);
+    private static readonly DateTimeOffset NextCandleTime = T0.AddMinutes(1);
+
+    private static PositionState Position(
+        TradeSide side,
+        decimal stop,
+        bool isOpen = true,
+        decimal? target = null) =>
+        new("TEST.SYM", side, 100m, stop, 0.1m, T0, isOpen, target);
 
     [Theory]
     [InlineData(98.99, true)]  // through stop
@@ -64,7 +76,7 @@ public sealed class PositionRulesTests
     [InlineData(99.01, false)]
     public void BuyStopUsesCandleLow(decimal low, bool expected)
     {
-        var candle = Candle(100m, 101m, low, 100m);
+        var candle = Candle(100m, 101m, low, 100m, time: NextCandleTime);
         Assert.Equal(expected, PositionRules.IsStopHit(Position(TradeSide.Buy, 99m), candle));
     }
 
@@ -74,15 +86,69 @@ public sealed class PositionRulesTests
     [InlineData(100.99, false)]
     public void SellStopUsesCandleHigh(decimal high, bool expected)
     {
-        var candle = Candle(100m, high, 99.5m, 100m);
+        var candle = Candle(100m, high, 99.5m, 100m, time: NextCandleTime);
         Assert.Equal(expected, PositionRules.IsStopHit(Position(TradeSide.Sell, 101m), candle));
     }
 
-    [Fact(Skip = "Known gap (audit): IsOpen is ignored, closed positions report stop hits.")]
+    [Fact]
     public void ClosedPositionNeverReportsStopHit()
     {
-        var candle = Candle(100m, 101m, 90m, 95m);
+        var candle = Candle(100m, 101m, 90m, 95m, time: NextCandleTime);
         Assert.False(PositionRules.IsStopHit(Position(TradeSide.Buy, 99m, isOpen: false), candle));
+    }
+
+    [Fact]
+    public void EntryCandleDoesNotEvaluateStopOrTarget()
+    {
+        var candle = Candle(100m, 102m, 98m, 101m, time: T0);
+        var position = Position(TradeSide.Buy, 99m, target: 101m);
+
+        Assert.False(PositionRules.IsStopHit(position, candle));
+        Assert.Null(PositionRules.EvaluateExit(position, candle));
+    }
+
+    [Fact]
+    public void BuyGapThroughStopFillsAtCandleOpen()
+    {
+        var candle = Candle(97m, 100m, 96m, 98m, time: NextCandleTime);
+        var exit = PositionRules.EvaluateExit(Position(TradeSide.Buy, 99m), candle);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.StopLoss, exit.Reason);
+        Assert.Equal(97m, exit.FillPrice);
+    }
+
+    [Fact]
+    public void SellGapThroughStopFillsAtCandleOpen()
+    {
+        var candle = Candle(103m, 104m, 100m, 102m, time: NextCandleTime);
+        var exit = PositionRules.EvaluateExit(Position(TradeSide.Sell, 101m), candle);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.StopLoss, exit.Reason);
+        Assert.Equal(103m, exit.FillPrice);
+    }
+
+    [Fact]
+    public void StopWinsWhenStopAndTargetAreTouchedInSameCandle()
+    {
+        var candle = Candle(100m, 102m, 98m, 100m, time: NextCandleTime);
+        var exit = PositionRules.EvaluateExit(Position(TradeSide.Buy, 99m, target: 101m), candle);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.StopLoss, exit.Reason);
+        Assert.Equal(99m, exit.FillPrice);
+    }
+
+    [Fact]
+    public void TargetCanExitOnTheCandleAfterEntry()
+    {
+        var candle = Candle(100m, 102m, 99.5m, 101.5m, time: NextCandleTime);
+        var exit = PositionRules.EvaluateExit(Position(TradeSide.Buy, 99m, target: 101m), candle);
+
+        Assert.NotNull(exit);
+        Assert.Equal(PositionExitReason.TakeProfit, exit.Reason);
+        Assert.Equal(101m, exit.FillPrice);
     }
 }
 

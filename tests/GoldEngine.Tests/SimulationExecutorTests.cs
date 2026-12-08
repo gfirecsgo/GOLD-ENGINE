@@ -9,57 +9,130 @@ public sealed class SimulationExecutorTests
     private readonly SimulationExecutor _executor = new();
 
     [Fact]
-    public void SellSlippageLowersFillPrice()
+    public void BuyUsesAskAndAppliesAdverseSlippageInTicks()
     {
-        var fill = _executor.Fill(Intent(TradeSide.Sell, entry: 100m, stop: 101m), 0.20m, T0);
+        var fill = Fill(TradeSide.Buy, bid: 99.99m, ask: 100.01m, slippageTicks: 2m);
 
-        Assert.Equal(99.80m, fill.FillPrice);
-        Assert.Equal(100m, fill.RequestedPrice);
-    }
-
-    [Theory]
-    [InlineData(TradeSide.Buy)]
-    [InlineData(TradeSide.Sell)]
-    public void ZeroSlippageFillsAtEntry(TradeSide side)
-    {
-        var fill = _executor.Fill(Intent(side), 0m, T0);
-        Assert.Equal(100m, fill.FillPrice);
+        Assert.Equal(100.01m, fill.QuotePrice);
+        Assert.Equal(100.03m, fill.FillPrice);
+        Assert.Equal(0.02m, fill.Spread);
+        Assert.Equal(2m, fill.SlippageTicks);
     }
 
     [Fact]
-    public void FillCopiesIntentAndTime()
+    public void SellUsesBidAndAppliesAdverseSlippageInTicks()
     {
-        var fill = _executor.Fill(Intent(volume: 0.37m), 0.1m, T0);
+        var fill = Fill(TradeSide.Sell, bid: 99.99m, ask: 100.01m, slippageTicks: 2m);
+
+        Assert.Equal(99.99m, fill.QuotePrice);
+        Assert.Equal(99.97m, fill.FillPrice);
+        Assert.Equal(0.02m, fill.Spread);
+    }
+
+    [Fact]
+    public void FillRoundsBuyUpAndSellDownToTick()
+    {
+        var buy = Fill(TradeSide.Buy, bid: 100.001m, ask: 100.001m, slippageTicks: 1m);
+        var sell = Fill(TradeSide.Sell, bid: 100.009m, ask: 100.019m, slippageTicks: 1m);
+
+        Assert.Equal(100.02m, buy.FillPrice);
+        Assert.Equal(99.99m, sell.FillPrice);
+    }
+
+    [Fact]
+    public void CommissionIsCalculatedFromExplicitPerLotCost()
+    {
+        var fill = Fill(volume: 0.10m, commissionPerLot: 3.50m);
+
+        Assert.Equal(0.35m, fill.Commission);
+    }
+
+    [Fact]
+    public void FillCopiesIntentAndTimeAndUsesExecutionModeEnum()
+    {
+        var fill = Fill(volume: 0.37m, mode: ExecutionMode.Paper);
 
         Assert.Equal("TEST.SYM", fill.Symbol);
         Assert.Equal(TradeSide.Buy, fill.Side);
+        Assert.Equal(100m, fill.RequestedPrice);
         Assert.Equal(0.37m, fill.Volume);
         Assert.Equal(T0, fill.Time);
-        Assert.Equal("SIMULATION", fill.ExecutionMode);
+        Assert.Equal(ExecutionMode.Paper, fill.Mode);
     }
 
     [Theory]
-    [InlineData(100, 0, 0.1)]   // zero volume
-    [InlineData(100, -1, 0.1)]  // negative volume
-    [InlineData(0, 0.1, 0.1)]   // zero entry
-    [InlineData(100, 0.1, -0.1)] // negative slippage
-    public void InvalidInputThrows(decimal entry, decimal volume, decimal slippage)
+    [InlineData(0, 100, 0)]   // zero volume
+    [InlineData(-1, 100, 0)]  // negative volume
+    [InlineData(0.10, 0, 0)]  // zero entry
+    [InlineData(0.10, 100, -1)] // negative slippage
+    public void InvalidInputThrows(decimal volume, decimal entry, decimal slippageTicks)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () => _executor.Fill(Intent(entry: entry, volume: volume), slippage, T0));
+        var intent = Intent(entry: entry, volume: volume);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _executor.Fill(intent, Spec(), 99.99m, 100.01m, slippageTicks, 0m, T0, ExecutionMode.Backtest));
     }
 
-    [Fact(Skip = "Known bug (audit): sell fill can go to zero or below. Fix in step 6.")]
+    [Fact]
+    public void NegativeSlippageNamesSlippageTicksParameter()
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Fill(slippageTicks: -1m));
+
+        Assert.Equal("slippageTicks", ex.ParamName);
+    }
+
+    [Fact]
     public void SellFillNeverGoesNonPositive()
     {
-        Assert.ThrowsAny<ArgumentException>(
-            () => _executor.Fill(Intent(TradeSide.Sell, entry: 0.10m, stop: 0.2m), 0.20m, T0));
+        var intent = Intent(TradeSide.Sell, entry: 0.10m, stop: 0.20m);
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _executor.Fill(intent, Spec(), 0.10m, 0.11m, 20m, 0m, T0, ExecutionMode.Backtest));
+
+        Assert.Equal("slippageTicks", ex.ParamName);
     }
 
-    [Fact(Skip = "Known bug (audit): exception names 'intent' when slippage is invalid. Fix in step 6.")]
-    public void NegativeSlippageNamesSlippageParameter()
+    [Fact]
+    public void InvalidBidAskSpreadIsRejected()
     {
-        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => _executor.Fill(Intent(), -1m, T0));
-        Assert.Equal("slippage", ex.ParamName);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Fill(bid: 100.02m, ask: 100.01m));
+    }
+
+    [Fact]
+    public void NegativeCommissionIsRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Fill(commissionPerLot: -0.01m));
+    }
+
+    [Fact]
+    public void IntentAndSpecificationMustUseSameSymbol()
+    {
+        var intent = Intent() with { Symbol = "OTHER.SYM" };
+
+        Assert.Throws<ArgumentException>(() =>
+            _executor.Fill(intent, Spec(), 99.99m, 100.01m, 0m, 0m, T0, ExecutionMode.Backtest));
+    }
+
+    private SimulatedFill Fill(
+        TradeSide side = TradeSide.Buy,
+        decimal bid = 99.99m,
+        decimal ask = 100.01m,
+        decimal slippageTicks = 0m,
+        decimal volume = 0.10m,
+        decimal entry = 100m,
+        decimal commissionPerLot = 0m,
+        ExecutionMode mode = ExecutionMode.Backtest)
+    {
+        var stop = side == TradeSide.Buy ? entry - 1m : entry + 1m;
+        return _executor.Fill(
+            Intent(side, entry, stop, volume),
+            Spec(),
+            bid,
+            ask,
+            slippageTicks,
+            commissionPerLot,
+            T0,
+            mode);
     }
 }

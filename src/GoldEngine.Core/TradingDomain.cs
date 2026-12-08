@@ -13,10 +13,11 @@ public sealed record Candle(
     decimal Volume)
 {
     public bool IsValid =>
+        Low > 0m &&
         High >= Low &&
         High >= Open && High >= Close &&
         Low <= Open && Low <= Close &&
-        Volume >= 0;
+        Volume >= 0m;
 }
 
 /// <summary>
