@@ -197,3 +197,14 @@ Important confirmed refinements from that research:
 - The robot manual describes Surfada, Dedinho and a Costurada trigger, but those settings remain robot-specific evidence and are not promoted to universal method rules.
 
 The research update does **not** change the executable rule status: Fimathe entry logic and Costurada remain fail-closed pending full chart-level reconstruction and version approval. No new trading signals were enabled.
+
+
+---
+
+## 6. December 2026 public-source update
+
+New creator-channel lessons were identified on Surfada, M5 minimum channel sizing, four-candle M5 marking time, zero-to-zero management and the November checkpoint. Their existence is now tracked in [FIMATHE_VERSION_MATRIX.md](FIMATHE_VERSION_MATRIX.md). The titles alone do not establish numeric rules, exact candle sequences or session times.
+
+The public material also makes clear that the creator's broader toolkit includes distinct macro-reference, short-channel, cycle-theory and CR/ZN approaches. Newer named families such as PCM M5 and CA/C1/C2 must be researched and versioned separately rather than being assumed to be the classic CR/ZN method on a different timeframe.
+
+No executable behavior changed. The Fimathe signal engine remains fail-closed and all trading activity remains simulation-only.
