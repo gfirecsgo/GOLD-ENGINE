@@ -92,6 +92,44 @@ public sealed class Mt5ReadOnlyAdapter : IReadOnlyMt5Adapter
         }
     }
 
+    public async IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+        string symbol,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        EnsureConnected();
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (fromUtc == default || toUtc == default)
+            throw new ArgumentException("Tick range bounds are required.");
+        if (fromUtc >= toUtc)
+            throw new ArgumentException("Tick range start must be before its end.", nameof(fromUtc));
+
+        DateTimeOffset? previousTime = null;
+        await foreach (var tick in _transport
+            .GetHistoricalTicksAsync(symbol, fromUtc, toUtc, cancellationToken)
+            .WithCancellation(cancellationToken)
+            .ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (tick is null || !tick.IsUsable)
+                throw new InvalidDataException("The MT5 transport emitted an invalid tick (Bid/Ask must be positive, Ask >= Bid).");
+
+            if (!string.Equals(tick.Symbol, symbol, StringComparison.Ordinal))
+                throw new InvalidDataException("The MT5 transport emitted a tick for a different symbol.");
+
+            if (tick.Time < fromUtc || tick.Time >= toUtc)
+                throw new InvalidDataException("The MT5 transport emitted a tick outside the requested range.");
+
+            if (previousTime is { } previous && tick.Time < previous)
+                throw new InvalidDataException("The MT5 transport emitted ticks out of chronological order.");
+
+            previousTime = tick.Time;
+            yield return tick;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)

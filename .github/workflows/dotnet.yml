@@ -24,6 +24,8 @@ jobs:
           python-version: "3.12"
       - name: Validate MT5 worker syntax
         run: python -m py_compile tools/mt5-readonly/mt5_readonly_worker.py
+      - name: Test MT5 worker with fake MetaTrader5
+        run: python -m unittest discover -s tools/mt5-readonly -p "test_*.py" -v
       - name: Restore
         run: dotnet restore GOLD-ENGINE.slnx
       - name: Build

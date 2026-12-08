@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read-only MT5 worker for GOLD ENGINE.
 
-The protocol intentionally exposes only initialization, symbol metadata, and
-completed candles. It does not import or call any order/position mutation API.
+The protocol intentionally exposes only initialization, symbol metadata,
+completed candles, and recorded historical Bid/Ask ticks. It does not import or
+call any order/position mutation API.
 All timestamps emitted by MetaTrader5 are normalized to UTC.
 """
 from __future__ import annotations
@@ -141,11 +142,79 @@ def subscribe(symbol: str, timeframe: str, poll_ms: int) -> None:
         })
 
 
+def copy_ticks(symbol: str, from_msc: int, to_msc: int, chunk_minutes: int) -> None:
+    """Streams recorded Bid/Ask ticks in [from_msc, to_msc) as batches.
+
+    The range is split into chunks so large histories never load at once.
+    Each chunk asks MT5 for whole seconds around it and keeps only ticks whose
+    time_msc falls inside the chunk, so boundaries never duplicate or drop a
+    tick. Values are sent exactly as MT5 returns them; nothing is filtered,
+    repaired or interpolated. A 'cancel_ticks' request stops between chunks.
+    """
+    if not symbol or not mt5.symbol_select(symbol, True):
+        raise RuntimeError(f"MT5 could not select symbol '{symbol}': {mt5.last_error()}")
+    if from_msc <= 0 or to_msc <= from_msc:
+        raise RuntimeError("Tick range must have 0 < fromMsc < toMsc.")
+
+    flags = getattr(mt5, "COPY_TICKS_INFO", None)
+    if flags is None:
+        raise RuntimeError("MT5 package does not expose COPY_TICKS_INFO.")
+
+    emit({"type": "ticks_begin", "symbol": symbol, "fromMsc": from_msc, "toMsc": to_msc})
+    chunk_ms = chunk_minutes * 60_000
+    start = from_msc
+    count = 0
+    previous = None
+
+    while start < to_msc:
+        try:
+            command = commands.get_nowait()
+            if command.get("op") in ("cancel_ticks", "__eof__"):
+                emit({"type": "ticks_cancelled", "count": count})
+                return
+            emit({"type": "error", "message": "A tick download is already active."})
+            return
+        except queue.Empty:
+            pass
+
+        end = min(start + chunk_ms, to_msc)
+        request_from = datetime.fromtimestamp(start // 1000, tz=timezone.utc)
+        request_to = datetime.fromtimestamp(-(-end // 1000), tz=timezone.utc)
+        ticks = mt5.copy_ticks_range(symbol, request_from, request_to, flags)
+        if ticks is None:
+            emit({"type": "error", "message": f"MT5 tick query failed: {mt5.last_error()}"})
+            return
+
+        times, bids, asks = [], [], []
+        for tick in ticks:
+            msc = int(tick["time_msc"])
+            if msc < start or msc >= end:
+                continue
+            if previous is not None and msc < previous:
+                emit({"type": "error", "message": "MT5 returned ticks out of time order."})
+                return
+            previous = msc
+            times.append(msc)
+            bids.append(float(tick["bid"]))
+            asks.append(float(tick["ask"]))
+
+        if times:
+            emit({"type": "ticks", "timeMsc": times, "bid": bids, "ask": asks})
+            count += len(times)
+        start = end
+
+    emit({"type": "ticks_end", "count": count})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--terminal-path")
     parser.add_argument("--poll-ms", type=int, default=500)
+    parser.add_argument("--tick-chunk-minutes", type=int, default=60)
     args = parser.parse_args()
+    if args.tick_chunk_minutes < 1 or args.tick_chunk_minutes > 1440:
+        emit({"type": "error", "message": "--tick-chunk-minutes must be between 1 and 1440."})
+        return 2
     if args.poll_ms < 100 or args.poll_ms > 60_000:
         emit({"type": "error", "message": "--poll-ms must be between 100 and 60000."})
         return 2
@@ -170,6 +239,15 @@ def main() -> int:
                 elif op == "subscribe_candles":
                     subscribe(str(command.get("symbol", "")),
                               str(command.get("timeframe", "")), args.poll_ms)
+                elif op == "copy_ticks":
+                    copy_ticks(str(command.get("symbol", "")),
+                               int(command.get("fromMsc", 0)),
+                               int(command.get("toMsc", 0)),
+                               args.tick_chunk_minutes)
+                elif op == "cancel_ticks":
+                    # The download already finished; the caller drained its
+                    # ticks_end. Stay silent so no stray reply is left behind.
+                    pass
                 else:
                     emit({"type": "error", "message": "Unsupported read-only request."})
             except Exception as exc:

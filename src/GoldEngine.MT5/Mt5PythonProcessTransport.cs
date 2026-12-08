@@ -9,7 +9,8 @@ namespace GoldEngine.MT5;
 
 /// <summary>
 /// Read-only bridge to the official MetaTrader5 Python package. It launches a
-/// local worker process and exposes only symbol metadata and completed candles.
+/// local worker process and exposes only symbol metadata, completed candles and
+/// recorded historical Bid/Ask ticks.
 /// </summary>
 public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
 {
@@ -35,6 +36,8 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
             throw new ArgumentException("Worker script path is required.", nameof(options));
         if (options.PollIntervalMilliseconds is < 100 or > 60_000)
             throw new ArgumentOutOfRangeException(nameof(options), "Poll interval must be between 100 and 60000 ms.");
+        if (options.TickChunkMinutes is < 1 or > 1440)
+            throw new ArgumentOutOfRangeException(nameof(options), "Tick chunk must be between 1 and 1440 minutes.");
         _options = options;
     }
 
@@ -61,6 +64,8 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
             start.ArgumentList.Add(_options.WorkerScriptPath);
             start.ArgumentList.Add("--poll-ms");
             start.ArgumentList.Add(_options.PollIntervalMilliseconds.ToString(CultureInfo.InvariantCulture));
+            start.ArgumentList.Add("--tick-chunk-minutes");
+            start.ArgumentList.Add(_options.TickChunkMinutes.ToString(CultureInfo.InvariantCulture));
             if (!string.IsNullOrWhiteSpace(_options.TerminalPath))
             {
                 start.ArgumentList.Add("--terminal-path");
@@ -101,7 +106,7 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         EnsureConnected();
         if (Volatile.Read(ref _subscriptionActive) != 0)
-            throw new InvalidOperationException("Stop the candle subscription before requesting symbol metadata.");
+            throw new InvalidOperationException("Finish the active candle subscription or tick download before requesting symbol metadata.");
 
         await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -145,7 +150,7 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         ArgumentException.ThrowIfNullOrWhiteSpace(timeframe);
         EnsureConnected();
         if (Interlocked.CompareExchange(ref _subscriptionActive, 1, 0) != 0)
-            throw new InvalidOperationException("Only one MT5 candle subscription may be active.");
+            throw new InvalidOperationException("Only one MT5 candle subscription or tick download may be active.");
 
         var workerSubscriptionEnded = false;
         try
@@ -230,6 +235,136 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         }
     }
 
+    public async IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+        string symbol,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (fromUtc >= toUtc)
+            throw new ArgumentException("Tick range start must be before its end.", nameof(fromUtc));
+        EnsureConnected();
+        if (Interlocked.CompareExchange(ref _subscriptionActive, 1, 0) != 0)
+            throw new InvalidOperationException("Only one MT5 candle subscription or tick download may be active.");
+
+        var workerStreamEnded = false;
+        try
+        {
+            await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                EnsureConnected();
+                await SendAsync(new
+                {
+                    op = "copy_ticks",
+                    symbol,
+                    fromMsc = fromUtc.ToUnixTimeMilliseconds(),
+                    toMsc = toUtc.ToUnixTimeMilliseconds()
+                }, cancellationToken).ConfigureAwait(false);
+                using var acknowledgement = await ReadJsonAsync(cancellationToken).ConfigureAwait(false);
+                EnsureResponse(acknowledgement.RootElement, "ticks_begin");
+            }
+            catch
+            {
+                workerStreamEnded = true;
+                throw;
+            }
+            finally
+            {
+                _ioLock.Release();
+            }
+
+            long received = 0;
+            while (true)
+            {
+                using var response = await ReadJsonAsync(cancellationToken).ConfigureAwait(false);
+                var root = response.RootElement;
+                var type = RequiredString(root, "type");
+                if (type == "error")
+                {
+                    workerStreamEnded = true;
+                    throw new InvalidDataException(OptionalString(root, "message") ?? "MT5 worker reported an error.");
+                }
+                if (type == "ticks_end")
+                {
+                    workerStreamEnded = true;
+                    if (root.TryGetProperty("count", out var countElement) &&
+                        countElement.TryGetInt64(out var reported) && reported != received)
+                        throw new InvalidDataException(
+                            $"MT5 worker reported {reported} ticks but {received} were received.");
+                    yield break;
+                }
+                if (type != "ticks")
+                    throw new InvalidDataException($"Unexpected MT5 worker message type '{type}'.");
+
+                var times = RequiredArray(root, "timeMsc");
+                var bids = RequiredArray(root, "bid");
+                var asks = RequiredArray(root, "ask");
+                var length = times.GetArrayLength();
+                if (bids.GetArrayLength() != length || asks.GetArrayLength() != length)
+                    throw new InvalidDataException("MT5 worker returned tick arrays of different lengths.");
+
+                for (var i = 0; i < length; i++)
+                {
+                    if (!times[i].TryGetInt64(out var msc) ||
+                        !bids[i].TryGetDecimal(out var bid) ||
+                        !asks[i].TryGetDecimal(out var ask))
+                        throw new InvalidDataException("MT5 worker returned a malformed tick.");
+
+                    var tick = new QuoteTick(symbol, bid, ask, DateTimeOffset.FromUnixTimeMilliseconds(msc));
+                    if (!tick.IsUsable)
+                        throw new InvalidDataException(
+                            $"MT5 returned an unusable tick at {tick.Time:O} (Bid {bid}, Ask {ask}).");
+
+                    received++;
+                    yield return tick;
+                }
+            }
+        }
+        finally
+        {
+            if (!workerStreamEnded && _process is { HasExited: false })
+                await CancelTickStreamAsync().ConfigureAwait(false);
+
+            Interlocked.Exchange(ref _subscriptionActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Stops an unfinished tick download: asks the worker to cancel, drains what it
+    /// already wrote, and kills the worker if it does not confirm in time.
+    /// </summary>
+    private async Task CancelTickStreamAsync()
+    {
+        try
+        {
+            await _ioLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await SendAsync(new { op = "cancel_ticks" }, CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ioLock.Release();
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (true)
+            {
+                using var message = await ReadJsonAsync(timeout.Token).ConfigureAwait(false);
+                var type = RequiredString(message.RootElement, "type");
+                if (type is "ticks_cancelled" or "ticks_end" or "error")
+                    return;
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or EndOfStreamException
+            or InvalidDataException or InvalidOperationException or IOException)
+        {
+            await StopProcessAsync().ConfigureAwait(false);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -310,6 +445,13 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
             ? value.GetString()
             : null;
 
+    private static JsonElement RequiredArray(JsonElement root, string property)
+    {
+        if (!root.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"MT5 worker response is missing array '{property}'.");
+        return value;
+    }
+
     private static decimal RequiredDecimal(JsonElement root, string property)
     {
         if (!root.TryGetProperty(property, out var value) || !value.TryGetDecimal(out var result))
@@ -366,4 +508,5 @@ public sealed record Mt5PythonTransportOptions(
     string PythonExecutable,
     string WorkerScriptPath,
     string? TerminalPath = null,
-    int PollIntervalMilliseconds = 500);
+    int PollIntervalMilliseconds = 500,
+    int TickChunkMinutes = 60);
