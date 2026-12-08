@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/GoldEngine.Core/GoldEngine.Core.csproj" />
   <Project Path="src/GoldEngine.MarketData/GoldEngine.MarketData.csproj" />
+  <Project Path="src/GoldEngine.Backtesting/GoldEngine.Backtesting.csproj" />
   <Project Path="src/GoldEngine.Fimathe/GoldEngine.Fimathe.csproj" />
   <Project Path="src/GoldEngine.Costurada/GoldEngine.Costurada.csproj" />
   <Project Path="src/GoldEngine.Strategy/GoldEngine.Strategy.csproj" />
