@@ -49,7 +49,7 @@ time,open,high,low,close,volume
 
 ## Quote, spread, and accounting boundary
 
-OHLCV does not contain Bid/Ask. The runner therefore requires a quote source, with an exact timestamp match. It does not calculate quotes from candle close or divide a hypothetical spread.
+OHLCV does not contain Bid/Ask. The runner therefore requires a quote source, with an exact timestamp match. `TickQuoteProvider` is the standard source: from recorded ticks it returns, for each candle, the last tick before that candle's close, labelled with the candle timestamp (real tick time kept in `LastSourceTickTime`), or null when no recent tick exists. It does not calculate quotes from candle close or divide a hypothetical spread.
 
 `SimulationExecutor` can simulate a market fill from explicit Bid/Ask, an explicit slippage-in-ticks input, an explicit commission-per-lot input, and a valid instrument specification. Buy uses Ask; Sell uses Bid. It remains local simulation only.
 

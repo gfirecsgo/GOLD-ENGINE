@@ -17,6 +17,7 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 - Fixed-risk position sizing, pre-trade risk checks and risk guard.
 - A read-only MT5 Python process transport for terminal metadata and completed candles; it requires local Windows MT5/Python setup and has not been verified against the user's Hantec demo terminal.
 - Position volume is rounded down on steps anchored at the broker minimum, including the maximum-volume cap.
+- Read-only historical Bid/Ask tick download through the same MT5 adapter (`GetHistoricalTicksAsync`), a strict tick CSV format (`HistoricalTickCsv`) for reproducible runs, and `TickQuoteProvider`, which feeds one no-look-ahead quote per candle to the backtest runner.
 
 ## Validation
 
@@ -39,8 +40,10 @@ GitHub Actions on `main` at commit `7a4f04995ee8569ac84c85c9a4b5928daf51250c` us
 | Item | Why it is pending |
 |---|---|
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
-| MT5 ticks / paper trading | The read-only candle transport is implemented, but no tick Bid/Ask history provider, strategy feed, or user-terminal validation exists. Paper trading is not ready. |
-| Hantec XAUUSD metadata and quote history | Must be collected from the actual MT5 symbol and historical Bid/Ask feed; no broker values are assumed. |
+| Run against the real terminal | Candle and tick download are implemented and tested with fake workers only. They must be run once on the user's Windows MT5 demo terminal to confirm symbol name, metadata, tick coverage and timestamps. |
+| Tick-level exits | The lifecycle checks stop/target only at one quote per candle. Checking every tick between candles is not implemented yet. |
+| Paper trading | Needs a live strategy feed and validated signals; not ready. |
+| Hantec XAUUSD metadata and tick files | Must be downloaded from the actual MT5 terminal with the new tick download; no broker values are assumed. |
 | Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |
 | Stop-reversal/martingale experiment | It remains capped, isolated, opt-in and disconnected from the strategy engines. It is not an active strategy. |
 

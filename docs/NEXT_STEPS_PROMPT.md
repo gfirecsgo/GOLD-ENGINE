@@ -1,0 +1,55 @@
+# Prompt de continuação — GOLD-ENGINE
+
+Cole o texto abaixo numa nova sessão do Claude. Ele separa o que pode ser feito só com o repositório do que depende do terminal MT5 do Henrique ou das regras originais da estratégia.
+
+---
+
+Você vai continuar o projeto **GOLD-ENGINE** em https://github.com/gfirecsgo/GOLD-ENGINE. Ele é um motor de pesquisa e backtest para XAUUSD em C#/.NET 10, **apenas simulação**.
+
+## Antes de tudo
+1. Leia `README.md`, `docs/INTEGRATION_STATUS.md`, `docs/MT5_READ_ONLY_ADAPTER.md` e `docs/HISTORICAL_REPLAY.md`.
+2. Confirme no GitHub o estado do `main`, os PRs abertos e o último CI. Não confie neste texto sem conferir.
+3. Rode `dotnet restore GOLD-ENGINE.slnx`, `dotnet build GOLD-ENGINE.slnx -c Release`, `dotnet test GOLD-ENGINE.slnx -c Release` e `python -m unittest discover -s tools/mt5-readonly -p "test_*.py"`. Tudo precisa passar antes de qualquer mudança.
+
+## Regras fixas (não negociáveis)
+- Nenhum envio, alteração ou cancelamento de ordem real. Nenhuma API de ordens/posições do MT5 (`order_send`, `order_check`, `positions_*`, `orders_*`).
+- Nenhuma credencial, senha ou segredo no repositório nem em argumentos de linha de comando.
+- `decimal` para preço e dinheiro. Nada de especificação de XAUUSD hard-coded: tudo vem do MT5 ou de fixture de teste `TEST.SYM`.
+- Fimathe continua NoTrade e Costurada continua Pending. **Não invente regras de estratégia.**
+- Martingale e reversão automática não podem virar estratégia ativa. `StopReversalSimulator` fica isolado e opt-in.
+- Não prometa rentabilidade.
+- Prefira um PR coeso por bloco, com escopo, dependências, validação e limitações descritas. Nada de dezenas de PRs empilhados.
+- Commits e PRs no nome do dono (`gfirecsgo <gfirecsgo@gmail.com>`), sem `Co-Authored-By: Claude`, sem link de sessão e sem rodapé "Generated with Claude Code".
+- Nada destrutivo (force-push, apagar branch, fechar PR) sem autorização explícita.
+
+## Já pronto (não refazer)
+- Replay de candles via CSV, runner histórico com cotações Bid/Ask explícitas e ciclo de vida de uma posição por vez com slippage realizado e comissão.
+- Contabilidade, métricas, comparação de cenários, JSONL, dimensionamento de posição e bloqueio de risco.
+- Transporte Python read-only do MT5 para metadados, candles fechados e **download de ticks históricos Bid/Ask** (`GetHistoricalTicksAsync`).
+- `HistoricalTickCsv` (formato `time,bid,ask`) e `TickQuoteProvider`, que entrega uma cotação por candle sem olhar o futuro.
+
+## Bloco A — pode ser feito só com o repositório
+Faça nesta ordem e pare ao fim do bloco:
+1. **Saídas por tick.** Hoje o stop e o alvo só são checados numa cotação por candle. Adicione ao `HistoricalTradeLifecycle` um modo opcional que receba os ticks entre os snapshots e avalie o stop/alvo em cada tick, em ordem e sem olhar o futuro. Long sai no Bid, short no Ask. Mantenha o modo atual como padrão. Escreva testes em que o resultado mude entre os dois modos.
+2. **Ferramenta de exportação de ticks.** Crie um console pequeno (`tools/` ou `src/GoldEngine.Tools.TickExport`) que use apenas o adaptador read-only e o `HistoricalTickCsv` para baixar um intervalo e salvar o arquivo. Ele deve imprimir a contagem e o primeiro e o último horário. Sem credenciais: o terminal já está logado.
+3. **Relatório de qualidade dos ticks.** A partir de um CSV, liste buracos maiores que um limite configurável, spreads anormais e ticks com o mesmo milissegundo. Só relatar, nunca corrigir dados.
+4. Atualize `docs/INTEGRATION_STATUS.md` e o README com o que de fato funciona.
+
+## Bloco B — depende do terminal MT5 do Henrique (Windows, conta demo Hantec)
+Não é possível fazer no ambiente de nuvem. Prepare e explique o passo a passo:
+1. Instalar Python 3.10+ e `pip install MetaTrader5` na máquina com o MT5 logado na demo.
+2. Rodar a exportação (Bloco A.2) para o símbolo exato do Market Watch (por exemplo `XAUUSDm`) num intervalo curto, como 1 dia.
+3. Conferir os metadados retornados (tamanho do contrato, tick size/value, volumes, stops level, moeda da conta) e a cobertura dos ticks. Anotar em `docs/` **sem** dados da conta.
+4. Rodar um backtest de fumaça com uma estratégia de teste explícita, que não seja Fimathe, só para validar o encanamento.
+
+## Bloco C — depende das regras originais da estratégia
+Fimathe e Costurada continuam desligados até que o Henrique forneça material primário (aulas do curso e exemplos de gráfico suficientes). Quando houver material:
+1. Registre cada regra com a fonte exata (aula, minuto, gráfico).
+2. Transforme as regras em testes primeiro, usando os exemplos reais.
+3. Só depois habilite sinais, ainda em simulação. Regras ambíguas continuam fail-closed.
+
+## Entrega esperada a cada bloco
+- O que foi integrado e em qual PR.
+- Os comandos rodados e seus resultados reais.
+- O que funciona agora e o que continua pendente, com o motivo.
+- Se o projeto está pronto para pesquisa/backtest, paper trading ou ainda não está pronto.

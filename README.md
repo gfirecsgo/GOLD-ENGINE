@@ -34,6 +34,8 @@ An isolated `StopReversalSimulator` now models optional stop-triggered direction
 
 `HistoricalCandleCsvReader` parses strict OHLCV CSV files, `HistoricalBacktestRunner` drives one caller-supplied strategy callback per candle with an explicit Bid/Ask quote, and `HistoricalTradeLifecycle` opens and closes one simulated position at a time from those quotes. Closed trades use `SimulatedTradeCalculator`, which records spread, realized tick-rounded slippage and commissions as explicit costs.
 
+Historical Bid/Ask ticks can be downloaded read-only through the same MT5 adapter, saved with `HistoricalTickCsv`, and turned into one no-look-ahead quote per candle by `TickQuoteProvider` (see `docs/MT5_READ_ONLY_ADAPTER.md`).
+
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
 
 ## Research and experiment documentation
@@ -47,6 +49,7 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/FINANCIAL_ACCOUNTING.md: explicit closed-trade accounting, metric semantics, and JSONL persistence.
 - docs/FINANCIAL_BACKTEST_REPLAY.md: callback boundary between validated candle replay and financial accounting.
 - docs/HISTORICAL_REPLAY.md: CSV contract, quote-driven runner and simulated trade lifecycle.
+- docs/NEXT_STEPS_PROMPT.md: handoff prompt with remaining work split by what needs only the repo, the user's MT5 terminal, or primary strategy sources.
 - docs/INTEGRATION_STATUS.md: what is integrated, what works, what is pending, and the open-PR map.
 
 ## Build and test
