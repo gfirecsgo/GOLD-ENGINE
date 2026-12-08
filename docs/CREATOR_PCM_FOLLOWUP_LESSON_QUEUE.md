@@ -13,7 +13,7 @@ The creator-channel catalogue and a secondary channel analytics index expose sev
 
 | Priority | Creator lesson title / catalogue wording | Indexed date | Question it may help resolve | Evidence status |
 |---|---|---:|---|---|
-| 1 | FIMATHE PCM NO M5 | FOREX | FIMATHE | 2026-11-12 | Current PCM M5 channel construction, confirmation, activation and lifecycle | Creator upload metadata only; direct video URL/transcript not recovered |
+| 1 | FIMATHE PCM NO M5 — FOREX — FIMATHE | 2026-11-12 | Current PCM M5 channel construction, confirmation, activation and lifecycle | Creator upload metadata only; direct video URL/transcript not recovered |
 | 2 | Tomou Stop Devo Virar A... | 2026-11-14 | Whether a stop ever permits a new/opposite setup; independent setup requirements | Creator upload title/date only; truncated title and content unavailable |
 | 3 | TOMEI STOP NA 1° E NÃO... | 2026-11-15 | What the creator teaches after the first stop; attempt limits and session boundaries | Creator upload title/date only; truncated title and content unavailable |
 | 4 | Um Dia De PCM | 2026-11-23 | Full PCM operating sequence, channel refresh and number of opportunities | Creator upload title/date only; content unavailable |
