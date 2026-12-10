@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using GoldEngine.Backtesting;
 using GoldEngine.Core;
 using GoldEngine.MarketData;
+using GoldEngine.PositionManager;
 using GoldEngine.Risk;
 using static GoldEngine.Tests.TestData;
 
@@ -197,6 +198,35 @@ public sealed class HistoricalTradeLifecycleTests
                 ? new HistoricalQuote("TEST.SYM", 99.99m, 100.01m, candle.Time)
                 : new HistoricalQuote("TEST.SYM", 98.99m, 99.01m, candle.Time)),
             _ => "TEST_SESSION");
+
+    [Fact]
+    public async Task PositionAwareStrategySeesTheOpenPositionAndNeverPyramids()
+    {
+        var seen = new List<PositionState?>();
+        var result = await _lifecycle.RunWithPositionAsync(
+            Stream(Candle(time: T0), Candle(time: T0.AddMinutes(1)), Candle(time: T0.AddMinutes(2))),
+            Spec(),
+            new HistoricalBacktestOptions(0m, 0m),
+            (candle, spec, open, _) =>
+            {
+                seen.Add(open);
+                return ValueTask.FromResult(open is null
+                    ? ApprovedIntent(spec, candle.Time)
+                    : NoTrade(spec, candle.Time));
+            },
+            (candle, _) => ValueTask.FromResult<HistoricalQuote?>(candle.Time == T0.AddMinutes(2)
+                ? new HistoricalQuote("TEST.SYM", 98.99m, 99.01m, candle.Time)
+                : new HistoricalQuote("TEST.SYM", 99.99m, 100.01m, candle.Time)),
+            _ => "TEST_SESSION",
+            exitTicksProvider: null);
+
+        Assert.Null(seen[0]);
+        Assert.NotNull(seen[1]);
+        Assert.Equal(100.01m, seen[1]!.EntryPrice);
+        Assert.NotNull(seen[2]);
+        Assert.Single(result.ClosedTrades);
+        Assert.Null(result.OpenPosition);
+    }
 
     private static HistoricalBacktestEvent ApprovedIntent(
         InstrumentSpecification spec,

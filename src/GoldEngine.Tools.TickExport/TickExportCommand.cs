@@ -1,3 +1,4 @@
+using GoldEngine.MarketData;
 using GoldEngine.MT5;
 
 namespace GoldEngine.Tools.TickExport;
@@ -56,8 +57,16 @@ public static class TickExportCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
+        // Refuse before downloading anything if the spec file would be clobbered.
+        if (options.SpecOutputPath is { } specPath && File.Exists(specPath) && !options.Overwrite)
+            throw new IOException($"Output file already exists: {Path.GetFullPath(specPath)}. Use --overwrite to replace it.");
+
         await using var adapter = adapterFactory(options);
         await adapter.ConnectAsync(cancellationToken).ConfigureAwait(false);
+
+        var specification = options.SpecOutputPath is null
+            ? null
+            : await adapter.GetInstrumentSpecificationAsync(options.Symbol, cancellationToken).ConfigureAwait(false);
 
         var summary = await TickExporter.ExportToFileAsync(
             adapter,
@@ -75,6 +84,13 @@ public static class TickExportCommand
         }
 
         await output.WriteLineAsync($"Saved {Path.GetFullPath(options.OutputPath)}").ConfigureAwait(false);
+        if (specification is not null)
+        {
+            await InstrumentSpecificationJson.WriteFileAsync(options.SpecOutputPath!, specification, cancellationToken)
+                .ConfigureAwait(false);
+            await output.WriteLineAsync($"Saved {Path.GetFullPath(options.SpecOutputPath!)}").ConfigureAwait(false);
+        }
+
         return ExitOk;
     }
 }

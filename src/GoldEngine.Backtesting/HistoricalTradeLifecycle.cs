@@ -48,7 +48,7 @@ public sealed class HistoricalTradeLifecycle
         Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
         Func<DateTimeOffset, string> sessionResolver,
         CancellationToken cancellationToken = default) =>
-        RunCoreAsync(candles, specification, options, strategy, quoteProvider, sessionResolver,
+        RunCoreAsync(candles, specification, options, IgnorePosition(strategy), quoteProvider, sessionResolver,
             exitTicksProvider: null, cancellationToken);
 
     /// <summary>
@@ -73,15 +73,43 @@ public sealed class HistoricalTradeLifecycle
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(exitTicksProvider);
-        return RunCoreAsync(candles, specification, options, strategy, quoteProvider, sessionResolver,
+        return RunCoreAsync(candles, specification, options, IgnorePosition(strategy), quoteProvider, sessionResolver,
             exitTicksProvider, cancellationToken);
+    }
+
+    /// <summary>
+    /// Same lifecycle, but the strategy also receives the simulated position that is
+    /// open when it is asked for a decision (null when flat), so it can stay flat
+    /// instead of requesting a second position. The position is the one known before
+    /// this candle's exit checks: a position that closes at this candle is still
+    /// passed as open, so a strategy that only enters when flat never pyramids.
+    /// Pass <paramref name="exitTicksProvider"/> for tick-exit mode, or null for
+    /// snapshot mode.
+    /// </summary>
+    public Task<HistoricalBacktestResult> RunWithPositionAsync(
+        IAsyncEnumerable<Candle> candles,
+        InstrumentSpecification specification,
+        HistoricalBacktestOptions options,
+        Func<Candle, InstrumentSpecification, PositionState?, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
+        Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
+        Func<DateTimeOffset, string> sessionResolver,
+        Func<DateTimeOffset, CancellationToken, ValueTask<IReadOnlyList<QuoteTick>>>? exitTicksProvider,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(candles, specification, options, strategy, quoteProvider, sessionResolver,
+            exitTicksProvider, cancellationToken);
+
+    private static Func<Candle, InstrumentSpecification, PositionState?, CancellationToken, ValueTask<HistoricalBacktestEvent>> IgnorePosition(
+        Func<Candle, InstrumentSpecification, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy)
+    {
+        ArgumentNullException.ThrowIfNull(strategy);
+        return (candle, specification, _, token) => strategy(candle, specification, token);
     }
 
     private async Task<HistoricalBacktestResult> RunCoreAsync(
         IAsyncEnumerable<Candle> candles,
         InstrumentSpecification specification,
         HistoricalBacktestOptions options,
-        Func<Candle, InstrumentSpecification, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
+        Func<Candle, InstrumentSpecification, PositionState?, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
         Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
         Func<DateTimeOffset, string> sessionResolver,
         Func<DateTimeOffset, CancellationToken, ValueTask<IReadOnlyList<QuoteTick>>>? exitTicksProvider,
@@ -154,7 +182,7 @@ public sealed class HistoricalTradeLifecycle
         var processed = await _runner.RunAsync(
             candles,
             specification,
-            strategy,
+            (candle, spec, token) => strategy(candle, spec, open?.Position, token),
             quoteProvider,
             async (backtestEvent, quote, spec, token) =>
             {

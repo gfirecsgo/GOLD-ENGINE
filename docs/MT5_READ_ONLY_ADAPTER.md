@@ -70,7 +70,7 @@ dotnet run --project src/GoldEngine.Tools.TickExport -c Release -- `
 ```
 
 - Required: `--symbol` (exact Market Watch name), `--from`, `--to` (ISO-8601 with an explicit offset such as `Z`; normalized to UTC; range `[from, to)`), `--out`.
-- Optional: `--python` (default `python`), `--worker` (default `tools/mt5-readonly/mt5_readonly_worker.py`, relative to the current folder; checked before starting), `--terminal` (path to `terminal64.exe`), `--chunk-minutes` (1 to 1440, default 60), `--overwrite`.
+- Optional: `--python` (default `python`), `--worker` (default `tools/mt5-readonly/mt5_readonly_worker.py`, relative to the current folder; checked before starting), `--terminal` (path to `terminal64.exe`), `--chunk-minutes` (1 to 1440, default 60), `--spec-out` (also save the symbol metadata the terminal reports as JSON for the backtest console; written only after a non-empty export; an existing file is refused unless `--overwrite`), `--overwrite`.
 - Unknown or repeated options, an option name given as a value (for example `--out --overwrite`) and times without a date or offset are rejected; there is no login, password or server option.
 - Open MT5 and log in before running. If no terminal answers within the transport's connect timeout (60 s), the export stops with exit code 1 and a message to open and log in to MT5; Ctrl+C stops it sooner (a second Ctrl+C terminates).
 - On success it prints, for example, `XAUUSDm ticks=123456 first=2026-01-05T00:00:00.120Z last=2026-01-05T23:59:59.870Z`. Check the count and the first/last times before trusting a file.
