@@ -79,17 +79,18 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
                 throw new InvalidOperationException("Could not start the MT5 Python worker.");
 
             _process = process;
-            _input = process.StandardInput;
-            _output = process.StandardOutput;
-            _ = process.StandardError.ReadToEndAsync();
-
             try
             {
-                await InitializeWithinTimeoutAsync(cancellationToken).ConfigureAwait(false);
+                _input = process.StandardInput;
+                _output = process.StandardOutput;
+                ObserveFaults(process.StandardError.ReadToEndAsync());
+                // The handshake gets its own pipes, so an abandoned handshake can never
+                // read from a worker started by a later ConnectAsync.
+                await InitializeWithinTimeoutAsync(_input, _output, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                await StopProcessAsync().ConfigureAwait(false);
+                await StopProcessQuietlyAsync().ConfigureAwait(false);
                 throw;
             }
         }
@@ -105,11 +106,14 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
     /// The handshake therefore races a timer; on timeout or caller cancellation the caller
     /// stops the worker, which also ends the pending read.
     /// </summary>
-    private async Task InitializeWithinTimeoutAsync(CancellationToken cancellationToken)
+    private async Task InitializeWithinTimeoutAsync(
+        StreamWriter input,
+        StreamReader output,
+        CancellationToken cancellationToken)
     {
         var timeout = TimeSpan.FromSeconds(_options.ConnectTimeoutSeconds);
         using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var handshake = HandshakeAsync(stopWaiting.Token);
+        var handshake = HandshakeAsync(input, output, stopWaiting.Token);
         var timer = Task.Delay(timeout, stopWaiting.Token);
 
         var first = await Task.WhenAny(handshake, timer).ConfigureAwait(false);
@@ -120,12 +124,9 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
             return;
         }
 
-        // The handshake is abandoned; it ends with an error once the worker is stopped.
-        _ = handshake.ContinueWith(
-            static task => _ = task.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+        // The handshake is abandoned; it ends at its next token check or once the worker is stopped.
+        await stopWaiting.CancelAsync().ConfigureAwait(false);
+        ObserveFaults(handshake);
 
         cancellationToken.ThrowIfCancellationRequested();
         throw new TimeoutException(
@@ -133,12 +134,24 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
             "Open the MT5 terminal and log in, or pass the terminal path, then try again.");
     }
 
-    private async Task HandshakeAsync(CancellationToken cancellationToken)
+    private static async Task HandshakeAsync(
+        StreamWriter input,
+        StreamReader output,
+        CancellationToken cancellationToken)
     {
-        await SendAsync(new { op = "initialize" }, cancellationToken).ConfigureAwait(false);
-        using var response = await ReadJsonAsync(cancellationToken).ConfigureAwait(false);
+        var line = JsonSerializer.Serialize(new { op = "initialize" }, JsonOptions);
+        await input.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+        await input.FlushAsync(cancellationToken).ConfigureAwait(false);
+        using var response = await ReadJsonAsync(output, worker: null, cancellationToken).ConfigureAwait(false);
         EnsureResponse(response.RootElement, "ready");
     }
+
+    private static void ObserveFaults(Task task) =>
+        _ = task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     public async Task<InstrumentSpecification> GetInstrumentSpecificationAsync(
         string symbol,
@@ -432,13 +445,21 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         await input.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<JsonDocument> ReadJsonAsync(CancellationToken cancellationToken)
+    private Task<JsonDocument> ReadJsonAsync(CancellationToken cancellationToken) =>
+        ReadJsonAsync(
+            _output ?? throw new InvalidOperationException("MT5 worker output is unavailable."),
+            _process,
+            cancellationToken);
+
+    private static async Task<JsonDocument> ReadJsonAsync(
+        StreamReader output,
+        Process? worker,
+        CancellationToken cancellationToken)
     {
-        var output = _output ?? throw new InvalidOperationException("MT5 worker output is unavailable.");
         var line = await output.ReadLineAsync(cancellationToken).ConfigureAwait(false);
         if (line is null)
         {
-            var code = _process is { HasExited: true } process
+            var code = worker is { HasExited: true } process
                 ? process.ExitCode.ToString(CultureInfo.InvariantCulture)
                 : "unknown";
             throw new EndOfStreamException($"MT5 Python worker exited without a response (exit code {code}).");
@@ -515,6 +536,23 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         return timestamp.ToUniversalTime();
     }
 
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
+
+    // Used on a failure path: the original exception must surface, not a cleanup error.
+    private async Task StopProcessQuietlyAsync()
+    {
+        try
+        {
+            await StopProcessAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _process = null;
+            _input = null;
+            _output = null;
+        }
+    }
+
     private async Task StopProcessAsync()
     {
         var process = _process;
@@ -528,7 +566,16 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            using var bound = new CancellationTokenSource(StopTimeout);
+            await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Never hold the I/O lock forever on a process that would not die.
+        }
+        catch (AggregateException)
+        {
+            // Part of the worker's process tree could not be killed.
         }
         catch (InvalidOperationException)
         {

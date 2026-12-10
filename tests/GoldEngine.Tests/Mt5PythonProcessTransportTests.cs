@@ -203,14 +203,16 @@ public sealed class Mt5PythonProcessTransportTests
     {
         await WithSilentWorkerAsync(async worker =>
         {
-            var transport = new Mt5PythonProcessTransport(
+            await using var transport = new Mt5PythonProcessTransport(
                 new Mt5PythonTransportOptions("python", worker, ConnectTimeoutSeconds: 1));
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
             var exception = await Assert.ThrowsAsync<TimeoutException>(
                 () => transport.ConnectAsync(CancellationToken.None));
-            await transport.DisposeAsync();
 
+            // The worker was stopped: the transport is not left half-connected.
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => transport.GetInstrumentSpecificationAsync("TEST.SYM", CancellationToken.None));
             Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), $"Took {clock.Elapsed}.");
             Assert.Contains("1 s", exception.Message);
             Assert.Contains("MT5", exception.Message);
