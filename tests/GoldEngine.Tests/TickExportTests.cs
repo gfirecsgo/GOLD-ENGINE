@@ -1,0 +1,262 @@
+using System.Runtime.CompilerServices;
+using GoldEngine.Core;
+using GoldEngine.MarketData;
+using GoldEngine.MT5;
+using GoldEngine.Tools.TickExport;
+using static GoldEngine.Tests.TestData;
+
+namespace GoldEngine.Tests;
+
+public sealed class TickExportTests : IDisposable
+{
+    private readonly string _directory =
+        Path.Combine(Path.GetTempPath(), "goldengine-tick-export-" + Guid.NewGuid().ToString("N"));
+
+    public TickExportTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+            Directory.Delete(_directory, recursive: true);
+    }
+
+    private static readonly string[] ValidArgs =
+    [
+        "--symbol", "XAUUSDm",
+        "--from", "2026-01-05T00:00:00Z",
+        "--to", "2026-01-06T00:00:00Z",
+        "--out", "ticks.csv"
+    ];
+
+    [Fact]
+    public void ParsesRequiredOptionsAndDefaults()
+    {
+        Assert.True(TickExportArguments.TryParse(ValidArgs, out var options, out var error), error);
+
+        Assert.Equal("XAUUSDm", options!.Symbol);
+        Assert.Equal(new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero), options.FromUtc);
+        Assert.Equal(new DateTimeOffset(2026, 1, 6, 0, 0, 0, TimeSpan.Zero), options.ToUtc);
+        Assert.Equal("ticks.csv", options.OutputPath);
+        Assert.Equal("python", options.PythonExecutable);
+        Assert.Equal(Path.Combine("tools", "mt5-readonly", "mt5_readonly_worker.py"), options.WorkerScriptPath);
+        Assert.Null(options.TerminalPath);
+        Assert.Equal(60, options.TickChunkMinutes);
+        Assert.False(options.Overwrite);
+    }
+
+    [Fact]
+    public void ParsesOptionalSettingsAndNormalizesOffsetsToUtc()
+    {
+        string[] args =
+        [
+            "--symbol", "XAUUSDm",
+            "--from", "2026-01-05T01:00:00+01:00",
+            "--to", "2026-01-05T12:00:00Z",
+            "--out", "x.csv",
+            "--python", "py",
+            "--worker", "w.py",
+            "--terminal", @"C:\MT5\terminal64.exe",
+            "--chunk-minutes", "15",
+            "--overwrite"
+        ];
+
+        Assert.True(TickExportArguments.TryParse(args, out var options, out var error), error);
+
+        Assert.Equal(new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero), options!.FromUtc);
+        Assert.Equal(TimeSpan.Zero, options.FromUtc.Offset);
+        Assert.Equal("py", options.PythonExecutable);
+        Assert.Equal("w.py", options.WorkerScriptPath);
+        Assert.Equal(@"C:\MT5\terminal64.exe", options.TerminalPath);
+        Assert.Equal(15, options.TickChunkMinutes);
+        Assert.True(options.Overwrite);
+    }
+
+    [Theory]
+    [InlineData("--symbol")]
+    [InlineData("--from")]
+    [InlineData("--to")]
+    [InlineData("--out")]
+    public void RejectsMissingRequiredOption(string missing)
+    {
+        var args = new List<string>();
+        for (var i = 0; i < ValidArgs.Length; i += 2)
+        {
+            if (ValidArgs[i] != missing)
+                args.AddRange([ValidArgs[i], ValidArgs[i + 1]]);
+        }
+
+        Assert.False(TickExportArguments.TryParse(args.ToArray(), out var options, out var error));
+        Assert.Null(options);
+        Assert.Contains(missing, error);
+    }
+
+    [Theory]
+    [InlineData("--from", "2026-01-05T00:00:00")]          // no offset: ambiguous local time
+    [InlineData("--from", "not-a-date")]
+    [InlineData("--to", "2026-01-05T00:00:00Z")]           // to == from
+    [InlineData("--to", "2026-01-04T00:00:00Z")]           // to before from
+    public void RejectsAmbiguousOrInvalidRange(string option, string value)
+    {
+        var args = (string[])ValidArgs.Clone();
+        args[Array.IndexOf(args, option) + 1] = value;
+
+        Assert.False(TickExportArguments.TryParse(args, out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Theory]
+    [InlineData("--password", "secret")]
+    [InlineData("--login", "123")]
+    [InlineData("--chunk-minutes", "0")]
+    [InlineData("--chunk-minutes", "abc")]
+    [InlineData("--symbol", "")]
+    [InlineData("--symbol", "XAUUSDm")]                     // duplicate option
+    public void RejectsUnknownDuplicateOrInvalidOptions(string option, string value)
+    {
+        string[] args = [.. ValidArgs, option, value];
+
+        Assert.False(TickExportArguments.TryParse(args, out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Fact]
+    public void RejectsOptionWithoutValue()
+    {
+        string[] args = [.. ValidArgs, "--python"];
+
+        Assert.False(TickExportArguments.TryParse(args, out _, out var error));
+        Assert.Contains("--python", error);
+    }
+
+    [Fact]
+    public async Task ExportWritesCsvAndReportsCountFirstAndLast()
+    {
+        var ticks = new[]
+        {
+            new QuoteTick("XAUUSDm", 2650.10m, 2650.30m, T0.AddMilliseconds(5)),
+            new QuoteTick("XAUUSDm", 2650.11m, 2650.31m, T0.AddMilliseconds(5)),
+            new QuoteTick("XAUUSDm", 2650.20m, 2650.40m, T0.AddMinutes(3))
+        };
+        var path = Path.Combine(_directory, "ticks.csv");
+
+        var summary = await TickExporter.ExportToFileAsync(
+            new FakeAdapter(ticks), Request(), path, overwrite: false, CancellationToken.None);
+
+        Assert.Equal(3, summary.Count);
+        Assert.Equal(T0.AddMilliseconds(5), summary.FirstTickTime);
+        Assert.Equal(T0.AddMinutes(3), summary.LastTickTime);
+        await using var file = File.OpenRead(path);
+        var read = new List<QuoteTick>();
+        await foreach (var tick in HistoricalTickCsv.ReadAsync(file, "XAUUSDm"))
+            read.Add(tick);
+        Assert.Equal(ticks, read);
+        Assert.False(File.Exists(path + ".partial"));
+        Assert.Equal(
+            "XAUUSDm ticks=3 first=2026-01-05T10:00:00.005Z last=2026-01-05T10:03:00.000Z",
+            summary.Describe("XAUUSDm"));
+    }
+
+    [Fact]
+    public async Task ExportRequestsExactlyTheParsedRangeFromTheReadOnlyAdapter()
+    {
+        var adapter = new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)]);
+
+        await TickExporter.ExportToFileAsync(
+            adapter, Request(), Path.Combine(_directory, "t.csv"), false, CancellationToken.None);
+
+        Assert.Equal(("XAUUSDm", T0.AddHours(-10), T0.AddHours(14)), adapter.RequestedRange);
+    }
+
+    [Fact]
+    public async Task EmptyRangeLeavesNoFileAndReportsZero()
+    {
+        var path = Path.Combine(_directory, "empty.csv");
+
+        var summary = await TickExporter.ExportToFileAsync(
+            new FakeAdapter([]), Request(), path, overwrite: false, CancellationToken.None);
+
+        Assert.Equal(0, summary.Count);
+        Assert.Null(summary.FirstTickTime);
+        Assert.Null(summary.LastTickTime);
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".partial"));
+        Assert.Equal("XAUUSDm ticks=0", summary.Describe("XAUUSDm"));
+    }
+
+    [Fact]
+    public async Task FailureMidStreamLeavesNoFileBehind()
+    {
+        var path = Path.Combine(_directory, "broken.csv");
+        var adapter = new FakeAdapter(
+            [new QuoteTick("XAUUSDm", 1m, 1.01m, T0)],
+            failAfter: new InvalidDataException("bridge failed"));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => TickExporter.ExportToFileAsync(
+            adapter, Request(), path, overwrite: false, CancellationToken.None));
+
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".partial"));
+    }
+
+    [Fact]
+    public async Task ExistingFileIsKeptUnlessOverwriteIsRequested()
+    {
+        var path = Path.Combine(_directory, "existing.csv");
+        await File.WriteAllTextAsync(path, "keep me");
+        var ticks = new[] { new QuoteTick("XAUUSDm", 1m, 1.01m, T0) };
+
+        await Assert.ThrowsAsync<IOException>(() => TickExporter.ExportToFileAsync(
+            new FakeAdapter(ticks), Request(), path, overwrite: false, CancellationToken.None));
+        Assert.Equal("keep me", await File.ReadAllTextAsync(path));
+
+        var summary = await TickExporter.ExportToFileAsync(
+            new FakeAdapter(ticks), Request(), path, overwrite: true, CancellationToken.None);
+        Assert.Equal(1, summary.Count);
+        Assert.StartsWith(HistoricalTickCsv.Header, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task ExportRequiresAConnectedAdapter()
+    {
+        var adapter = new FakeAdapter([]) { Connected = false };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TickExporter.ExportToFileAsync(
+            adapter, Request(), Path.Combine(_directory, "x.csv"), false, CancellationToken.None));
+    }
+
+    private static TickExportRequest Request() =>
+        new("XAUUSDm", T0.AddHours(-10), T0.AddHours(14));
+
+    private sealed class FakeAdapter(QuoteTick[] ticks, Exception? failAfter = null) : IReadOnlyMt5Adapter
+    {
+        public bool Connected { get; init; } = true;
+        public (string, DateTimeOffset, DateTimeOffset)? RequestedRange { get; private set; }
+        public bool IsConnected => Connected;
+
+        public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<InstrumentSpecification> GetInstrumentSpecificationAsync(
+            string symbol, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<Candle> SubscribeCandlesAsync(
+            string symbol, string timeframe, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+            string symbol, DateTimeOffset fromUtc, DateTimeOffset toUtc,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            RequestedRange = (symbol, fromUtc, toUtc);
+            foreach (var tick in ticks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return tick;
+                await Task.Yield();
+            }
+
+            if (failAfter is not null)
+                throw failAfter;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
