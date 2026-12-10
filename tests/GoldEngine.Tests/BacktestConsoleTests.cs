@@ -25,9 +25,9 @@ public sealed class BacktestConsoleTests : IDisposable
     {
         var (ticks, spec) = await WriteInputs(
             Tick(0, 100.00m, 100.02m),   // flat -> buy at 100.02, stop 99.90, target 100.12
-            Tick(1, 100.20m, 100.22m),   // Bid reaches target -> take profit
-            Tick(2, 100.20m, 100.22m),   // flat -> sell at 100.20, stop 100.32, target 100.10
-            Tick(3, 100.40m, 100.42m));  // Ask reaches stop -> stop loss
+            Tick(60, 100.20m, 100.22m),  // Bid reaches target -> take profit
+            Tick(120, 100.20m, 100.22m), // flat -> sell at 100.20, stop 100.32, target 100.10
+            Tick(180, 100.40m, 100.42m)); // Ask reaches stop -> stop loss
         var trades = Path.Combine(_directory, "trades.jsonl");
         var output = new StringWriter();
 
