@@ -36,14 +36,56 @@ public sealed class HistoricalTradeLifecycle
         _executor = executor ?? new SimulationExecutor();
     }
 
-    public async Task<HistoricalBacktestResult> RunAsync(
+    /// <summary>
+    /// Snapshot mode (default): stop and target are checked only at the one quote
+    /// supplied per candle.
+    /// </summary>
+    public Task<HistoricalBacktestResult> RunAsync(
         IAsyncEnumerable<Candle> candles,
         InstrumentSpecification specification,
         HistoricalBacktestOptions options,
         Func<Candle, InstrumentSpecification, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
         Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
         Func<DateTimeOffset, string> sessionResolver,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(candles, specification, options, strategy, quoteProvider, sessionResolver,
+            exitTicksProvider: null, cancellationToken);
+
+    /// <summary>
+    /// Tick-exit mode: before each candle's decision, stop and target of the open
+    /// position are checked on every tick returned by <paramref name="exitTicksProvider"/>
+    /// for that candle (keyed by candle time), in order; the first tick that reaches
+    /// a level closes the position at that tick (long at Bid, short at Ask) and at
+    /// that tick's time. The candle snapshot is still checked afterwards, so this mode
+    /// never misses an exit the default mode would take. The provider must return only
+    /// ticks observed up to the candle's snapshot (for example
+    /// <c>TickQuoteProvider.GetCandleTicksAsync</c>); ticks must match the symbol, be
+    /// usable and never go back in time across the whole run, or the run fails closed.
+    /// </summary>
+    public Task<HistoricalBacktestResult> RunAsync(
+        IAsyncEnumerable<Candle> candles,
+        InstrumentSpecification specification,
+        HistoricalBacktestOptions options,
+        Func<Candle, InstrumentSpecification, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
+        Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
+        Func<DateTimeOffset, string> sessionResolver,
+        Func<DateTimeOffset, CancellationToken, ValueTask<IReadOnlyList<QuoteTick>>> exitTicksProvider,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(exitTicksProvider);
+        return RunCoreAsync(candles, specification, options, strategy, quoteProvider, sessionResolver,
+            exitTicksProvider, cancellationToken);
+    }
+
+    private async Task<HistoricalBacktestResult> RunCoreAsync(
+        IAsyncEnumerable<Candle> candles,
+        InstrumentSpecification specification,
+        HistoricalBacktestOptions options,
+        Func<Candle, InstrumentSpecification, CancellationToken, ValueTask<HistoricalBacktestEvent>> strategy,
+        Func<Candle, CancellationToken, ValueTask<HistoricalQuote?>> quoteProvider,
+        Func<DateTimeOffset, string> sessionResolver,
+        Func<DateTimeOffset, CancellationToken, ValueTask<IReadOnlyList<QuoteTick>>>? exitTicksProvider,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(options);
@@ -60,58 +102,75 @@ public sealed class HistoricalTradeLifecycle
         var closedTrades = new List<SimulatedTrade>();
         OpenSimulatedPosition? open = null;
         var nextTradeNumber = 0;
+        DateTimeOffset? lastExitTickTime = null;
+
+        // Closes the open position at an explicit Bid/Ask observed at exitTime.
+        void TryClose(InstrumentSpecification spec, decimal bid, decimal ask, DateTimeOffset exitTime)
+        {
+            if (open is null)
+                return;
+
+            var exit = PositionRules.EvaluateQuoteExit(open.Position, bid, ask, exitTime);
+            if (exit is null)
+                return;
+
+            var closingSide = open.Position.Side == TradeSide.Buy
+                ? TradeSide.Sell
+                : TradeSide.Buy;
+            var closeIntent = new TradeIntent(
+                spec.Symbol,
+                closingSide,
+                exit.FillPrice,
+                open.Position.StopPrice,
+                null,
+                open.Position.Volume,
+                exitTime,
+                "HISTORICAL_POSITION_EXIT",
+                exit.Reason.ToString());
+
+            var exitFill = _executor.Fill(
+                closeIntent, spec, bid, ask,
+                options.SlippageTicks, options.CommissionPerLot,
+                exitTime, ExecutionMode.Backtest);
+
+            // Canonical fill accounting: gross PnL on quote midpoints, with
+            // spread, realized (tick-rounded) slippage and commissions recorded
+            // as explicit costs. NetPnl equals the fill-price result exactly.
+            var trade = SimulatedTradeCalculator.CreateClosedTrade(
+                $"historical-{++nextTradeNumber:D6}",
+                open.EntryFill,
+                exitFill,
+                spec,
+                open.Session,
+                exit.Reason.ToString());
+
+            ledger.Record(trade);
+            closedTrades.Add(trade);
+            open = null;
+        }
 
         var processed = await _runner.RunAsync(
             candles,
             specification,
             strategy,
             quoteProvider,
-            (backtestEvent, quote, spec, token) =>
+            async (backtestEvent, quote, spec, token) =>
             {
                 token.ThrowIfCancellationRequested();
 
-                if (open is not null)
+                if (exitTicksProvider is not null)
                 {
-                    var exit = PositionRules.EvaluateQuoteExit(
-                        open.Position, quote.Bid, quote.Ask, quote.Time);
+                    var ticks = await exitTicksProvider(backtestEvent.Time, token).ConfigureAwait(false)
+                        ?? throw new InvalidDataException("Exit tick provider returned null.");
 
-                    if (exit is not null)
+                    foreach (var tick in ticks)
                     {
-                        var closingSide = open.Position.Side == TradeSide.Buy
-                            ? TradeSide.Sell
-                            : TradeSide.Buy;
-                        var closeIntent = new TradeIntent(
-                            spec.Symbol,
-                            closingSide,
-                            exit.FillPrice,
-                            open.Position.StopPrice,
-                            null,
-                            open.Position.Volume,
-                            quote.Time,
-                            "HISTORICAL_POSITION_EXIT",
-                            exit.Reason.ToString());
-
-                        var exitFill = _executor.Fill(
-                            closeIntent, spec, quote.Bid, quote.Ask,
-                            options.SlippageTicks, options.CommissionPerLot,
-                            quote.Time, ExecutionMode.Backtest);
-
-                        // Canonical fill accounting: gross PnL on quote midpoints, with
-                        // spread, realized (tick-rounded) slippage and commissions recorded
-                        // as explicit costs. NetPnl equals the fill-price result exactly.
-                        var trade = SimulatedTradeCalculator.CreateClosedTrade(
-                            $"historical-{++nextTradeNumber:D6}",
-                            open.EntryFill,
-                            exitFill,
-                            spec,
-                            open.Session,
-                            exit.Reason.ToString());
-
-                        ledger.Record(trade);
-                        closedTrades.Add(trade);
-                        open = null;
+                        lastExitTickTime = ValidateExitTick(tick, spec, lastExitTickTime);
+                        TryClose(spec, tick.Bid, tick.Ask, tick.Time);
                     }
                 }
+
+                TryClose(spec, quote.Bid, quote.Ask, quote.Time);
 
                 if (backtestEvent.Intent is not null)
                 {
@@ -144,8 +203,6 @@ public sealed class HistoricalTradeLifecycle
                         entryFill,
                         session);
                 }
-
-                return ValueTask.CompletedTask;
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -154,6 +211,22 @@ public sealed class HistoricalTradeLifecycle
             open?.Position,
             closedTrades.AsReadOnly(),
             ledger.CreateReport());
+    }
+
+    private static DateTimeOffset ValidateExitTick(
+        QuoteTick? tick,
+        InstrumentSpecification specification,
+        DateTimeOffset? previousTickTime)
+    {
+        if (tick is null)
+            throw new InvalidDataException("Exit tick provider returned a null tick.");
+        if (!tick.IsUsable)
+            throw new InvalidDataException("Exit tick requires positive Bid and Ask with Ask >= Bid.");
+        if (!string.Equals(tick.Symbol, specification.Symbol, StringComparison.Ordinal))
+            throw new InvalidDataException("Exit tick symbol does not match the instrument specification.");
+        if (previousTickTime is { } previous && tick.Time < previous)
+            throw new InvalidDataException("Exit ticks must be in non-decreasing time order across the run.");
+        return tick.Time;
     }
 
     private static void ValidateIntent(TradeIntent intent, InstrumentSpecification specification, HistoricalQuote quote)

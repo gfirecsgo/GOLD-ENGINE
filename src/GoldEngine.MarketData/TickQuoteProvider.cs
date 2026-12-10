@@ -25,6 +25,7 @@ public sealed class TickQuoteProvider : IAsyncDisposable
     private QuoteTick? _last;
     private DateTimeOffset? _previousCandle;
     private DateTimeOffset? _previousTickTime;
+    private IReadOnlyList<QuoteTick>? _lastCandleTicks;
     private bool _exhausted;
 
     public TickQuoteProvider(
@@ -59,8 +60,10 @@ public sealed class TickQuoteProvider : IAsyncDisposable
         if (_previousCandle is { } previous && candle.Time <= previous)
             throw new InvalidDataException("Candles must be requested in strictly increasing time order.");
         _previousCandle = candle.Time;
+        _lastCandleTicks = null;
 
         var close = candle.Time + _candleDuration;
+        var consumed = new List<QuoteTick>();
         while (true)
         {
             if (_pending is null && !_exhausted)
@@ -68,15 +71,35 @@ public sealed class TickQuoteProvider : IAsyncDisposable
             if (_pending is null || _pending.Time >= close)
                 break;
             _last = _pending;
+            consumed.Add(_pending);
             _pending = null;
         }
 
+        _lastCandleTicks = consumed.AsReadOnly();
         LastSourceTickTime = null;
         if (_last is null || close - _last.Time > _maxStaleness)
             return null;
 
         LastSourceTickTime = _last.Time;
         return new HistoricalQuote(_symbol, _last.Bid, _last.Ask, candle.Time);
+    }
+
+    /// <summary>
+    /// The ticks consumed while building the quote for <paramref name="candleTime"/>:
+    /// every tick after the previous candle's close and before this candle's close,
+    /// in source order. Compatible with the exit-tick callback of
+    /// <c>HistoricalTradeLifecycle</c>. Only the most recently quoted candle can be
+    /// requested, so a caller can never read ticks from a later candle.
+    /// </summary>
+    public ValueTask<IReadOnlyList<QuoteTick>> GetCandleTicksAsync(
+        DateTimeOffset candleTime,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_previousCandle != candleTime || _lastCandleTicks is null)
+            throw new InvalidOperationException(
+                "Ticks can only be requested for the candle that was quoted last.");
+        return ValueTask.FromResult(_lastCandleTicks);
     }
 
     private async ValueTask AdvanceAsync(CancellationToken cancellationToken)
