@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using GoldEngine.Core;
+using GoldEngine.MarketData;
 using GoldEngine.MT5;
 
 namespace GoldEngine.Tests;
@@ -139,6 +140,105 @@ public sealed class Mt5ReadOnlyAdapterTests
     }
 
     [Fact]
+    public async Task HistoricalTicksAreReturnedInOrderWithinRequestedRange()
+    {
+        var transport = new FakeMarketDataTransport
+        {
+            Ticks =
+            [
+                new QuoteTick("TEST.SYM", 100.00m, 100.02m, TestData.T0),
+                new QuoteTick("TEST.SYM", 100.01m, 100.03m, TestData.T0),
+                new QuoteTick("TEST.SYM", 100.02m, 100.04m, TestData.T0.AddSeconds(1))
+            ]
+        };
+        await using var adapter = new Mt5ReadOnlyAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        var ticks = new List<QuoteTick>();
+        await foreach (var tick in adapter.GetHistoricalTicksAsync(
+            "TEST.SYM", TestData.T0, TestData.T0.AddMinutes(1), CancellationToken.None))
+            ticks.Add(tick);
+
+        Assert.Equal(3, ticks.Count);
+        Assert.Equal(100.04m, ticks[2].Ask);
+    }
+
+    public static TheoryData<string, decimal, decimal, int> InvalidTicks => new()
+    {
+        { "OTHER.SYM", 100m, 100.02m, 0 },   // wrong symbol
+        { "TEST.SYM", 100.02m, 100m, 0 },    // Ask < Bid
+        { "TEST.SYM", 0m, 100m, 0 },         // non-positive Bid
+        { "TEST.SYM", 100m, 100.02m, -1 },   // before range
+        { "TEST.SYM", 100m, 100.02m, 60 },   // at range end (exclusive)
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidTicks))]
+    public async Task InvalidHistoricalTicksFailClosed(string symbol, decimal bid, decimal ask, int offsetSeconds)
+    {
+        var transport = new FakeMarketDataTransport
+        {
+            Ticks = [new QuoteTick(symbol, bid, ask, TestData.T0.AddSeconds(offsetSeconds))]
+        };
+        await using var adapter = new Mt5ReadOnlyAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (var _ in adapter.GetHistoricalTicksAsync(
+                "TEST.SYM", TestData.T0, TestData.T0.AddMinutes(1), CancellationToken.None))
+            {
+            }
+        });
+    }
+
+    [Fact]
+    public async Task OutOfOrderHistoricalTicksFailClosed()
+    {
+        var transport = new FakeMarketDataTransport
+        {
+            Ticks =
+            [
+                new QuoteTick("TEST.SYM", 100m, 100.02m, TestData.T0.AddSeconds(2)),
+                new QuoteTick("TEST.SYM", 100m, 100.02m, TestData.T0.AddSeconds(1))
+            ]
+        };
+        await using var adapter = new Mt5ReadOnlyAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (var _ in adapter.GetHistoricalTicksAsync(
+                "TEST.SYM", TestData.T0, TestData.T0.AddMinutes(1), CancellationToken.None))
+            {
+            }
+        });
+    }
+
+    [Fact]
+    public async Task HistoricalTicksRequireConnectionAndValidRange()
+    {
+        await using var adapter = new Mt5ReadOnlyAdapter(new FakeMarketDataTransport());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in adapter.GetHistoricalTicksAsync(
+                "TEST.SYM", TestData.T0, TestData.T0.AddMinutes(1), CancellationToken.None))
+            {
+            }
+        });
+
+        await adapter.ConnectAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        {
+            await foreach (var _ in adapter.GetHistoricalTicksAsync(
+                "TEST.SYM", TestData.T0, TestData.T0, CancellationToken.None))
+            {
+            }
+        });
+    }
+
+    [Fact]
     public async Task DisposedAdapterRejectsFurtherUse()
     {
         var adapter = new Mt5ReadOnlyAdapter(new FakeMarketDataTransport());
@@ -159,6 +259,22 @@ public sealed class Mt5ReadOnlyAdapterTests
         [
             new Candle(TestData.T0, 100m, 101m, 99m, 100.5m, 1m)
         ];
+
+        public IReadOnlyList<QuoteTick> Ticks { get; init; } = [];
+
+        public async IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+            string symbol,
+            DateTimeOffset fromUtc,
+            DateTimeOffset toUtc,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            foreach (var tick in Ticks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return tick;
+                await Task.Yield();
+            }
+        }
 
         public Task ConnectAsync(CancellationToken cancellationToken)
         {

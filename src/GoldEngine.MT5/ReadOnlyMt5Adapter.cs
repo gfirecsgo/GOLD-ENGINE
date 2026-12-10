@@ -1,4 +1,5 @@
 using GoldEngine.Core;
+using GoldEngine.MarketData;
 
 namespace GoldEngine.MT5;
 
@@ -20,6 +21,16 @@ public interface IReadOnlyMt5Adapter : IAsyncDisposable
         string symbol,
         string timeframe,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads recorded Bid/Ask ticks in [fromUtc, toUtc). Read-only history; no subscription
+    /// to live trading and no order capability.
+    /// </summary>
+    IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+        string symbol,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -38,5 +49,15 @@ public interface IReadOnlyMt5MarketDataTransport : IAsyncDisposable
     IAsyncEnumerable<Candle> SubscribeCandlesAsync(
         string symbol,
         string timeframe,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads recorded Bid/Ask ticks in [fromUtc, toUtc). Read-only history; no subscription
+    /// to live trading and no order capability.
+    /// </summary>
+    IAsyncEnumerable<QuoteTick> GetHistoricalTicksAsync(
+        string symbol,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
         CancellationToken cancellationToken);
 }

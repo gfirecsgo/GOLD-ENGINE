@@ -1,4 +1,5 @@
 using GoldEngine.Core;
+using GoldEngine.MarketData;
 using GoldEngine.MT5;
 
 namespace GoldEngine.Tests;
@@ -65,6 +66,122 @@ public sealed class Mt5PythonProcessTransportTests
             Assert.Equal(2, candles.Count);
             Assert.Equal(DateTimeOffset.Parse("2026-01-05T10:00:00Z"), candles[0].Time);
             Assert.Equal(DateTimeOffset.Parse("2026-01-05T10:01:00Z"), candles[1].Time);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private const string FakeTickWorker = """
+        import json
+        import sys
+
+        def emit(value):
+            print(json.dumps(value), flush=True)
+
+        for line in sys.stdin:
+            request = json.loads(line)
+            op = request.get("op")
+            if op == "initialize":
+                emit({"type": "ready"})
+            elif op == "symbol_info":
+                emit({
+                    "type": "instrument", "symbol": request["symbol"],
+                    "contractSize": 100, "tickSize": 0.01, "tickValue": 1,
+                    "minimumVolume": 0.01, "volumeStep": 0.01,
+                    "stopsLevelPoints": 0, "point": 0.01, "accountCurrency": "USD"
+                })
+            elif op == "copy_ticks":
+                mode = request["symbol"]
+                start = request["fromMsc"]
+                emit({"type": "ticks_begin"})
+                emit({"type": "ticks", "timeMsc": [start, start + 250],
+                      "bid": [2650.12, 2650.13], "ask": [2650.31, 2650.33]})
+                if mode == "CANCEL":
+                    if json.loads(sys.stdin.readline()).get("op") == "cancel_ticks":
+                        emit({"type": "ticks_cancelled", "count": 2})
+                    continue
+                emit({"type": "ticks", "timeMsc": [start + 1000],
+                      "bid": [2650.10], "ask": [2650.30]})
+                emit({"type": "ticks_end", "count": 3 if mode == "FULL" else 99})
+            elif op == "cancel_ticks":
+                pass
+        """;
+
+    [Fact]
+    public async Task ProcessBridgeStreamsHistoricalTickBatchesAsExactDecimals()
+    {
+        await WithWorkerAsync(FakeTickWorker, async transport =>
+        {
+            var from = DateTimeOffset.Parse("2026-01-05T10:00:00Z");
+            var ticks = new List<QuoteTick>();
+            await foreach (var tick in transport.GetHistoricalTicksAsync(
+                "FULL", from, from.AddMinutes(1), CancellationToken.None))
+                ticks.Add(tick);
+
+            Assert.Equal(3, ticks.Count);
+            Assert.Equal(from, ticks[0].Time);
+            Assert.Equal(from.AddMilliseconds(250), ticks[1].Time);
+            Assert.Equal(2650.13m, ticks[1].Bid);
+            Assert.Equal(2650.33m, ticks[1].Ask);
+            Assert.All(ticks, t => Assert.Equal("FULL", t.Symbol));
+        });
+    }
+
+    [Fact]
+    public async Task StoppingTickDownloadEarlyCancelsWorkerAndKeepsBridgeUsable()
+    {
+        await WithWorkerAsync(FakeTickWorker, async transport =>
+        {
+            var from = DateTimeOffset.Parse("2026-01-05T10:00:00Z");
+            await foreach (var _ in transport.GetHistoricalTicksAsync(
+                "CANCEL", from, from.AddHours(1), CancellationToken.None))
+                break;
+
+            var spec = await transport.GetInstrumentSpecificationAsync("TEST.SYM", CancellationToken.None);
+            Assert.Equal("TEST.SYM", spec.Symbol);
+        });
+    }
+
+    [Fact]
+    public async Task TickCountMismatchFailsClosed()
+    {
+        await WithWorkerAsync(FakeTickWorker, async transport =>
+        {
+            var from = DateTimeOffset.Parse("2026-01-05T10:00:00Z");
+            await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            {
+                await foreach (var _ in transport.GetHistoricalTicksAsync(
+                    "BADCOUNT", from, from.AddMinutes(1), CancellationToken.None))
+                {
+                }
+            });
+        });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1441)]
+    public void InvalidTickChunksAreRejected(int minutes)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new Mt5PythonProcessTransport(
+                new Mt5PythonTransportOptions("python", "worker.py", TickChunkMinutes: minutes)));
+    }
+
+    private static async Task WithWorkerAsync(string script, Func<Mt5PythonProcessTransport, Task> test)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"gold-engine-mt5-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        var worker = Path.Combine(folder, "fake_worker.py");
+        await File.WriteAllTextAsync(worker, script);
+        try
+        {
+            await using var transport = new Mt5PythonProcessTransport(
+                new Mt5PythonTransportOptions("python", worker));
+            await transport.ConnectAsync(CancellationToken.None);
+            await test(transport);
         }
         finally
         {

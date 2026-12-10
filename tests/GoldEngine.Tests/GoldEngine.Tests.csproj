@@ -28,5 +28,6 @@
     <ProjectReference Include="../../src/GoldEngine.MT5/GoldEngine.MT5.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Session/GoldEngine.Session.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Dashboard/GoldEngine.Dashboard.csproj" />
+    <ProjectReference Include="..\..\src\GoldEngine.Tools.TickExport\GoldEngine.Tools.TickExport.csproj" />
   </ItemGroup>
 </Project>

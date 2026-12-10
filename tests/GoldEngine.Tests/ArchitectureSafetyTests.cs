@@ -40,7 +40,8 @@ public sealed class ArchitectureSafetyTests
         typeof(PositionRules).Assembly,
         typeof(IReadOnlyMt5Adapter).Assembly,
         Assembly.Load("GoldEngine.Session"),
-        Assembly.Load("GoldEngine.Dashboard")
+        Assembly.Load("GoldEngine.Dashboard"),
+        Assembly.Load("GoldEngine.Tools.TickExport")
     ];
 
     [Fact]
