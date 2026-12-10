@@ -48,7 +48,7 @@ Locally on the same commit, `python -m unittest discover -s tools/mt5-readonly -
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
 | Run against the real terminal | Candle and tick download are implemented and tested with fake workers only. They must be run once on the user's Windows MT5 demo terminal to confirm symbol name, metadata, tick coverage and timestamps. |
 | Tick quality report | Not started: report gaps above a configurable limit, abnormal spreads and same-millisecond ticks from a tick CSV, without changing data. |
-| MT5 connect timeout | With the MetaTrader5 package installed but no terminal running, `initialize` can wait indefinitely; `Mt5PythonProcessTransport.ConnectAsync` has no timeout of its own yet. Open and log in to MT5 before running the tick export. |
+| MT5 transport shutdown during connect | `ConnectAsync` is now bounded by `ConnectTimeoutSeconds`, but it holds the I/O lock for the whole handshake: `DisposeAsync` waits for it (up to the timeout), and a concurrent request sees a confusing error instead of "not connected". Not yet changed. |
 | Paper trading | Needs a live strategy feed and validated signals; not ready. |
 | Hantec XAUUSD metadata and tick files | Must be downloaded from the actual MT5 terminal with the new tick download; no broker values are assumed. |
 | Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |
