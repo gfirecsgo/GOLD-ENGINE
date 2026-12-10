@@ -119,6 +119,51 @@ public sealed class TickExportTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(error));
     }
 
+    [Theory]
+    [InlineData("--from", "10:00:00Z")]                    // time only: date would be "today"
+    [InlineData("--from", "2026-01-05Z")]                  // date only
+    [InlineData("--from", "2026-01-05T00:00:00Z\n")]       // trailing newline
+    [InlineData("--from", "Jan 5 2026 1am +01:00")]        // not ISO-8601
+    [InlineData("--chunk-minutes", "1441")]                // transport allows 1..1440
+    [InlineData("--symbol", " XAUUSDm")]                   // surrounding whitespace
+    [InlineData("--out", "bad\0name.csv")]                 // invalid path
+    public void RejectsNonIsoTimesOutOfRangeChunksAndUnsafeValues(string option, string value)
+    {
+        var args = new List<string>(ValidArgs);
+        var index = args.IndexOf(option);
+        if (index >= 0)
+            args[index + 1] = value;
+        else
+            args.AddRange([option, value]);
+
+        Assert.False(TickExportArguments.TryParse(args.ToArray(), out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Theory]
+    [InlineData("--out", "--overwrite")]
+    [InlineData("--symbol", "--from")]
+    public void RejectsAnOptionNameUsedAsAValue(string option, string value)
+    {
+        var args = new List<string>(ValidArgs);
+        args[args.IndexOf(option) + 1] = value;
+
+        Assert.False(TickExportArguments.TryParse(args.ToArray(), out _, out var error));
+        Assert.Contains(option, error);
+    }
+
+    [Fact]
+    public void AcceptsFractionalSecondsAndMinutePrecision()
+    {
+        var args = (string[])ValidArgs.Clone();
+        args[Array.IndexOf(args, "--from") + 1] = "2026-01-05T00:00:00.250Z";
+        args[Array.IndexOf(args, "--to") + 1] = "2026-01-05T12:30-03:00";
+
+        Assert.True(TickExportArguments.TryParse(args, out var options, out var error), error);
+        Assert.Equal(new DateTimeOffset(2026, 1, 5, 0, 0, 0, 250, TimeSpan.Zero), options!.FromUtc);
+        Assert.Equal(new DateTimeOffset(2026, 1, 5, 15, 30, 0, TimeSpan.Zero), options.ToUtc);
+    }
+
     [Fact]
     public void RejectsOptionWithoutValue()
     {
@@ -224,16 +269,121 @@ public sealed class TickExportTests : IDisposable
             adapter, Request(), Path.Combine(_directory, "x.csv"), false, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task AnotherRunsPartialFileIsNeverTouched()
+    {
+        var path = Path.Combine(_directory, "shared.csv");
+        var foreignPartial = path + ".partial";
+        await File.WriteAllTextAsync(foreignPartial, "other run");
+
+        await TickExporter.ExportToFileAsync(
+            new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)]), Request(), path, false, CancellationToken.None);
+
+        Assert.Equal("other run", await File.ReadAllTextAsync(foreignPartial));
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task CancellationMidStreamLeavesNoFileBehind()
+    {
+        var path = Path.Combine(_directory, "cancelled.csv");
+        using var cancellation = new CancellationTokenSource();
+        var adapter = new FakeAdapter(
+            [new QuoteTick("XAUUSDm", 1m, 1.01m, T0), new QuoteTick("XAUUSDm", 1m, 1.01m, T0.AddSeconds(1))])
+        {
+            OnTick = cancellation.Cancel
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TickExporter.ExportToFileAsync(
+            adapter, Request(), path, false, cancellation.Token));
+
+        Assert.False(File.Exists(path));
+        AssertNoPartialFiles();
+    }
+
+    [Fact]
+    public async Task CommandReturnsZeroAndPrintsSummaryOnSuccess()
+    {
+        var output = new StringWriter();
+        var path = Path.Combine(_directory, "ok.csv");
+
+        var code = await TickExportCommand.RunAsync(
+            Args(path), _ => new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)]),
+            output, new StringWriter(), CancellationToken.None);
+
+        Assert.Equal(0, code);
+        Assert.Contains("XAUUSDm ticks=1 first=2026-01-05T10:00:00.000Z", output.ToString());
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task CommandReturnsTwoForInvalidArgumentsWithoutCreatingAnAdapter()
+    {
+        var error = new StringWriter();
+        var created = false;
+
+        var code = await TickExportCommand.RunAsync(
+            ["--symbol"], _ => { created = true; return new FakeAdapter([]); },
+            new StringWriter(), error, CancellationToken.None);
+
+        Assert.Equal(2, code);
+        Assert.False(created);
+        Assert.Contains("Usage:", error.ToString());
+    }
+
+    [Fact]
+    public async Task CommandReturnsThreeWhenTheTerminalHasNoTicks()
+    {
+        var code = await TickExportCommand.RunAsync(
+            Args(Path.Combine(_directory, "none.csv")), _ => new FakeAdapter([]),
+            new StringWriter(), new StringWriter(), CancellationToken.None);
+
+        Assert.Equal(3, code);
+    }
+
+    [Theory]
+    [InlineData("invalid-data")]
+    [InlineData("not-supported")]
+    [InlineData("factory")]
+    public async Task CommandReturnsOneWithAMessageForAnyFailure(string failure)
+    {
+        var error = new StringWriter();
+        Exception exception = failure == "invalid-data"
+            ? new InvalidDataException("bad tick")
+            : new NotSupportedException("odd path");
+
+        var code = await TickExportCommand.RunAsync(
+            Args(Path.Combine(_directory, "fail.csv")),
+            _ => failure == "factory"
+                ? throw new FileNotFoundException("Worker script not found.")
+                : new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)], exception),
+            new StringWriter(), error, CancellationToken.None);
+
+        Assert.Equal(1, code);
+        Assert.Contains("Tick export failed:", error.ToString());
+    }
+
+    private static string[] Args(string path) =>
+        ["--symbol", "XAUUSDm", "--from", "2026-01-05T00:00:00Z", "--to", "2026-01-06T00:00:00Z", "--out", path];
+
+    private void AssertNoPartialFiles() =>
+        Assert.Empty(Directory.GetFiles(_directory, "*.partial"));
+
     private static TickExportRequest Request() =>
         new("XAUUSDm", T0.AddHours(-10), T0.AddHours(14));
 
     private sealed class FakeAdapter(QuoteTick[] ticks, Exception? failAfter = null) : IReadOnlyMt5Adapter
     {
-        public bool Connected { get; init; } = true;
+        public bool Connected { get; set; } = true;
+        public Action? OnTick { get; init; }
         public (string, DateTimeOffset, DateTimeOffset)? RequestedRange { get; private set; }
         public bool IsConnected => Connected;
 
-        public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConnectAsync(CancellationToken cancellationToken)
+        {
+            Connected = true;
+            return Task.CompletedTask;
+        }
 
         public Task<InstrumentSpecification> GetInstrumentSpecificationAsync(
             string symbol, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -250,6 +400,7 @@ public sealed class TickExportTests : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return tick;
+                OnTick?.Invoke();
                 await Task.Yield();
             }
 
