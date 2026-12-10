@@ -103,6 +103,7 @@ public sealed class HistoricalTradeLifecycle
         OpenSimulatedPosition? open = null;
         var nextTradeNumber = 0;
         DateTimeOffset? lastExitTickTime = null;
+        DateTimeOffset? lastExitFillTime = null;
 
         // Closes the open position at an explicit Bid/Ask observed at exitTime.
         void TryClose(InstrumentSpecification spec, decimal bid, decimal ask, DateTimeOffset exitTime)
@@ -146,6 +147,7 @@ public sealed class HistoricalTradeLifecycle
 
             ledger.Record(trade);
             closedTrades.Add(trade);
+            lastExitFillTime = exitTime;
             open = null;
         }
 
@@ -181,12 +183,19 @@ public sealed class HistoricalTradeLifecycle
 
                     ValidateIntent(backtestEvent.Intent, spec, quote);
 
+                    // Entries are labelled with the candle time. After a tick-level exit
+                    // inside this candle, the entry is never labelled before that exit:
+                    // the snapshot it fills at is observed after every tick of the candle.
+                    var entryTime = lastExitFillTime is { } lastExit && lastExit > quote.Time
+                        ? lastExit
+                        : quote.Time;
+
                     var entryFill = _executor.Fill(
                         backtestEvent.Intent, spec, quote.Bid, quote.Ask,
                         options.SlippageTicks, options.CommissionPerLot,
-                        quote.Time, ExecutionMode.Backtest);
+                        entryTime, ExecutionMode.Backtest);
 
-                    var session = sessionResolver(quote.Time);
+                    var session = sessionResolver(entryTime);
                     if (string.IsNullOrWhiteSpace(session))
                         throw new InvalidDataException("Session resolver must return an explicit session label.");
 
@@ -197,7 +206,7 @@ public sealed class HistoricalTradeLifecycle
                             entryFill.FillPrice,
                             backtestEvent.Intent.StopPrice,
                             backtestEvent.Intent.Volume,
-                            quote.Time,
+                            entryTime,
                             IsOpen: true,
                             backtestEvent.Intent.TargetPrice),
                         entryFill,

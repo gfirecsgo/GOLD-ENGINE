@@ -86,8 +86,9 @@ public sealed class TickQuoteProvider : IAsyncDisposable
 
     /// <summary>
     /// The ticks consumed while building the quote for <paramref name="candleTime"/>:
-    /// every tick after the previous candle's close and before this candle's close,
-    /// in source order. Compatible with the exit-tick callback of
+    /// every tick not yet consumed by an earlier request and before this candle's close,
+    /// in source order. When candles are missing, this includes the ticks of the skipped
+    /// period. Compatible with the exit-tick callback of
     /// <c>HistoricalTradeLifecycle</c>. Only the most recently quoted candle can be
     /// requested, so a caller can never read ticks from a later candle.
     /// </summary>
