@@ -189,6 +189,77 @@ public sealed class Mt5PythonProcessTransportTests
         }
     }
 
+    // Simulates mt5.initialize() waiting for a terminal that is not running.
+    private const string SilentWorker = """
+        import sys
+        import time
+
+        sys.stdin.readline()
+        time.sleep(3600)
+        """;
+
+    [Fact]
+    public async Task ConnectTimesOutAndStopsTheWorkerWhenInitializeNeverAnswers()
+    {
+        await WithSilentWorkerAsync(async worker =>
+        {
+            var transport = new Mt5PythonProcessTransport(
+                new Mt5PythonTransportOptions("python", worker, ConnectTimeoutSeconds: 1));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            var exception = await Assert.ThrowsAsync<TimeoutException>(
+                () => transport.ConnectAsync(CancellationToken.None));
+            await transport.DisposeAsync();
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), $"Took {clock.Elapsed}.");
+            Assert.Contains("1 s", exception.Message);
+            Assert.Contains("MT5", exception.Message);
+        });
+    }
+
+    [Fact]
+    public async Task CallerCancellationDuringConnectIsNotReportedAsATimeout()
+    {
+        await WithSilentWorkerAsync(async worker =>
+        {
+            await using var transport = new Mt5PythonProcessTransport(
+                new Mt5PythonTransportOptions("python", worker, ConnectTimeoutSeconds: 120));
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => transport.ConnectAsync(cancellation.Token));
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15), $"Took {clock.Elapsed}.");
+        });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(601)]
+    public void InvalidConnectTimeoutsAreRejected(int seconds)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new Mt5PythonProcessTransport(
+                new Mt5PythonTransportOptions("python", "worker.py", ConnectTimeoutSeconds: seconds)));
+    }
+
+    private static async Task WithSilentWorkerAsync(Func<string, Task> test)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"gold-engine-mt5-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        var worker = Path.Combine(folder, "silent_worker.py");
+        await File.WriteAllTextAsync(worker, SilentWorker);
+        try
+        {
+            await test(worker);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(99)]
     [InlineData(60_001)]
