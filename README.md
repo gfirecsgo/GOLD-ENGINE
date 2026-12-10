@@ -34,7 +34,9 @@ An isolated `StopReversalSimulator` now models optional stop-triggered direction
 
 `HistoricalCandleCsvReader` parses strict OHLCV CSV files, `HistoricalBacktestRunner` drives one caller-supplied strategy callback per candle with an explicit Bid/Ask quote, and `HistoricalTradeLifecycle` opens and closes one simulated position at a time from those quotes. Closed trades use `SimulatedTradeCalculator`, which records spread, realized tick-rounded slippage and commissions as explicit costs.
 
-Historical Bid/Ask ticks can be downloaded read-only through the same MT5 adapter, saved with `HistoricalTickCsv`, and turned into one no-look-ahead quote per candle by `TickQuoteProvider` (see `docs/MT5_READ_ONLY_ADAPTER.md`).
+Historical Bid/Ask ticks can be downloaded read-only through the same MT5 adapter, saved with `HistoricalTickCsv`, and turned into one no-look-ahead quote per candle by `TickQuoteProvider` (see `docs/MT5_READ_ONLY_ADAPTER.md`). `GoldEngine.Tools.TickExport` is a read-only console that saves a tick range from the logged-in terminal to CSV. `HistoricalTradeLifecycle` can optionally check stop/target on every tick between candles instead of one snapshot per candle (see `docs/HISTORICAL_REPLAY.md`).
+
+Sizing, execution, the trade lifecycle and accounting read `InstrumentSpecification` the same way. Volumes sit on one broker grid anchored at the minimum (`min + k * step`, at most the maximum), and realized losses and costs use the same loss tick value that sizing uses (see `docs/RISK_MANAGEMENT.md` and `docs/FINANCIAL_ACCOUNTING.md`).
 
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
 
@@ -65,3 +67,15 @@ GitHub Actions runs restore, build, and tests on every branch push and every pul
 - **Not ready for:** paper trading on live data (no live MT5/StockSharp feed exists), or any live trading (order execution is out of scope).
 - **No strategy signals:** Fimathe returns NoTrade and Costurada stays Pending until rules are validated against primary sources.
 - See `docs/INTEGRATION_STATUS.md` for the full pending list.
+
+## Roadmap (where to continue)
+Status on 2026-12-10, after PR #40 (tick-level exits) and this docs update are merged: 501 .NET tests and 7 Python tests passing locally. Details and the continuation prompt are in `docs/NEXT_STEPS_PROMPT.md`.
+
+1. **Repo only**
+   - Tick quality report: gaps, abnormal spreads, duplicate timestamps (report only).
+   - Add a timeout to `Mt5PythonProcessTransport.ConnectAsync`.
+2. **Needs the user's MT5 demo terminal (Windows)**
+   - Run the tick export once on the real terminal, check symbol metadata (including `TickValueLoss` and the volume grid) and tick coverage, and record the findings without account data.
+   - Smoke-test the backtest with an explicit test strategy (not Fimathe).
+3. **Needs primary strategy sources**
+   - Fimathe stays NoTrade and Costurada stays Pending until rules are confirmed with lesson and chart references, then turned into tests first.

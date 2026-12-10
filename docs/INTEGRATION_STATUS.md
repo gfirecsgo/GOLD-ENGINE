@@ -1,10 +1,10 @@
 # Integration status — research/backtest v1
 
-Current baseline: `main`. Research/backtest v1 is integrated; the latest validated changes are in PRs #34 through #37.
+Current baseline: `main` (2026-12-10). Research/backtest v1 is integrated; the latest validated changes are in PRs #34 through #43, including PR #40 (optional tick-level exits). This file describes `main` after PR #40 and PR #43 are merged, in that order.
 
 ## Integration history
 
-The development work was delivered as a stacked chain from `main`, with a fork at step 22. PR #34 integrated the research/backtest work from PRs #2–#33 plus the realized-slippage fix. PR #35 fixed volume-step anchoring. PR #37 added a local read-only MT5 Python transport for symbol metadata and completed candles.
+The development work was delivered as a stacked chain from `main`, with a fork at step 22. PR #34 integrated the research/backtest work from PRs #2–#33 plus the realized-slippage fix. PR #35 fixed volume-step anchoring. PR #37 added a local read-only MT5 Python transport for symbol metadata and completed candles. PR #39 added read-only historical Bid/Ask ticks, PR #40 optional tick-level stop/target exits, PR #41 the tick export console, and PR #42 made the volume grid and the loss tick value consistent across sizing, execution, the lifecycle and accounting.
 
 `#1 fix/risk-sizing-validation` was a separate branch and was not merged.
 
@@ -17,19 +17,23 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 - Fixed-risk position sizing, pre-trade risk checks and risk guard.
 - A read-only MT5 Python process transport for terminal metadata and completed candles; it requires local Windows MT5/Python setup and has not been verified against the user's Hantec demo terminal.
 - Position volume is rounded down on steps anchored at the broker minimum, including the maximum-volume cap.
+- One volume rule for the whole pipeline: `InstrumentSpecification.IsTradableVolume` / `FloorToVolumeStep` (`min + k * step`, at most the maximum). `PositionSizer`, `SimulationExecutor` and `HistoricalTradeLifecycle` all use it, so every size the sizer returns is accepted downstream. `SimulationExecutor.Fill` rejects volumes below the minimum, off the grid or above the maximum.
+- Realized PnL uses the same loss tick value as sizing: `SimulatedTradeCalculator` converts a winning move with `TickValue` and a losing move, spread and slippage with `LossTickValue` (`TickValueLoss` when MT5 supplies it). See `docs/FINANCIAL_ACCOUNTING.md`.
 - Read-only historical Bid/Ask tick download through the same MT5 adapter (`GetHistoricalTicksAsync`), a strict tick CSV format (`HistoricalTickCsv`) for reproducible runs, and `TickQuoteProvider`, which feeds one no-look-ahead quote per candle to the backtest runner.
 - `GoldEngine.Tools.TickExport`, a read-only console that downloads a tick range from the logged-in MT5 terminal and saves it as tick CSV, printing the count and the first/last tick time (see `docs/MT5_READ_ONLY_ADAPTER.md`).
 - Optional tick-exit mode: `HistoricalTradeLifecycle` can check stop/target on every tick between candles, in time order, with ticks from `TickQuoteProvider.GetCandleTicksAsync` (long exits at Bid, short at Ask). The default stays one snapshot quote per candle (see `docs/HISTORICAL_REPLAY.md`).
 
 ## Validation
 
-GitHub Actions on `main` at commit `7a4f04995ee8569ac84c85c9a4b5928daf51250c` using .NET SDK 10.0.404:
+Last recorded `main` CI: commit `3eaf8217c1a7b25e41be73929276f9e913021fa3` (merge of PR #42), .NET 10:
 
 - `dotnet restore GOLD-ENGINE.slnx` — passed.
 - `dotnet build GOLD-ENGINE.slnx -c Release` — passed, 0 warnings and 0 errors.
-- `dotnet test GOLD-ENGINE.slnx -c Release` — 392 passed, 0 failed, 0 skipped.
+- `dotnet test GOLD-ENGINE.slnx -c Release` — 488 passed, 0 failed, 0 skipped.
 
-[View the main CI run](https://github.com/gfirecsgo/GOLD-ENGINE/actions/runs/48122552462).
+Locally on the same commit, `python -m unittest discover -s tools/mt5-readonly -p "test_*.py"` ran 7 tests, all passing. With PR #40 merged on top (`bffe6d4`), the local run is 501 .NET tests passing, 0 warnings, and the same 7 Python tests.
+
+[View the main CI run](https://github.com/gfirecsgo/GOLD-ENGINE/actions/runs/48524380859).
 
 ## Usable now
 
@@ -43,15 +47,17 @@ GitHub Actions on `main` at commit `7a4f04995ee8569ac84c85c9a4b5928daf51250c` us
 |---|---|
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
 | Run against the real terminal | Candle and tick download are implemented and tested with fake workers only. They must be run once on the user's Windows MT5 demo terminal to confirm symbol name, metadata, tick coverage and timestamps. |
+| Tick quality report | Not started: report gaps above a configurable limit, abnormal spreads and same-millisecond ticks from a tick CSV, without changing data. |
 | MT5 connect timeout | With the MetaTrader5 package installed but no terminal running, `initialize` can wait indefinitely; `Mt5PythonProcessTransport.ConnectAsync` has no timeout of its own yet. Open and log in to MT5 before running the tick export. |
 | Paper trading | Needs a live strategy feed and validated signals; not ready. |
 | Hantec XAUUSD metadata and tick files | Must be downloaded from the actual MT5 terminal with the new tick download; no broker values are assumed. |
 | Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |
-| Stop-reversal/martingale experiment | It remains capped, isolated, opt-in and disconnected from the strategy engines. It is not an active strategy. |
+| Stop-reversal/martingale experiment | It remains capped, isolated, opt-in and disconnected from the strategy engines. It is not an active strategy. Its proposed volumes (`current * multiplier`) are not snapped to the broker grid; if it is ever connected to `SimulationExecutor`, it must use `InstrumentSpecification.FloorToVolumeStep`, or the executor will reject them. |
 
 ## Pull-request and branch cleanup
 
-- PR #34 integrated research/backtest v1; PR #35 integrated the volume-step fix; PR #37 added the read-only MT5 Python candle transport.
+- PR #34 integrated research/backtest v1; PR #35 integrated the volume-step fix; PR #37 added the read-only MT5 Python candle transport; PR #39 added historical ticks; PR #40 tick-level exits; PR #41 the tick export console; PR #42 the shared volume grid and loss tick value rules.
+- PR #40 added optional tick-level exits; `main` was merged into it to resolve conflicts with PRs #41 and #42 (no history rewrite).
 - PRs #2–#33 are closed as superseded by PR #34.
 - PR #1 is closed and unmerged. Its branch is preserved; its minimum-anchored volume-step behavior is implemented in PR #35.
 - Historical branches are preserved; none were deleted.
