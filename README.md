@@ -72,11 +72,11 @@ GitHub Actions runs restore, build, and tests on every branch push and every pul
 - See `docs/INTEGRATION_STATUS.md` for the full pending list.
 
 ## Roadmap (where to continue)
-Status on 2026-12-11, with the backtest console branch: 554 .NET tests and 7 Python tests passing locally. Details and the continuation prompt are in `docs/NEXT_STEPS_PROMPT.md`.
+Status on 2026-12-11, with the backtest console branch merged with PR #44: 562 .NET tests and 7 Python tests passing locally. Details and the continuation prompt are in `docs/NEXT_STEPS_PROMPT.md`.
 
 1. **Repo only**
    - Done: tick-level exits, tick export (with `--spec-out`), tick quality report, tick-to-candle aggregation and the end-to-end backtest console (`docs/BACKTEST_CONSOLE.md`).
-   - MT5 connect timeout: in review in its own PR.
+   - MT5 connect timeout: done in PR #44.
    - Martingale volume grid: only if `StopReversalSimulator` is ever connected.
 2. **Needs the user's MT5 demo terminal (Windows)**
    - Export one day of ticks with `--spec-out`, run `quality` and `run --strategy plumbing-test`, check the symbol metadata (including `TickValueLoss` and the volume grid) and tick coverage, and record the findings without account data.

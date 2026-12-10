@@ -39,7 +39,7 @@ Situação em 2026-12-10, com os PRs #40 e #43 mergeados: 501 testes .NET e 7 te
 Faça nesta ordem e pare ao fim do bloco:
 1. ~~**Saídas por tick.**~~ Feito no PR #40.
 2. ~~**Ferramenta de exportação de ticks.**~~ Feito no PR #41.
-3. **Timeout de conexão do MT5.** `Mt5PythonProcessTransport.ConnectAsync` pode esperar para sempre se o pacote MetaTrader5 estiver instalado sem terminal aberto. Adicione um timeout configurável, com teste primeiro.
+3. ~~**Timeout de conexão do MT5.**~~ Feito no PR #44 (`ConnectTimeoutSeconds`, padrão 60 s).
 4. ~~**Relatório de qualidade dos ticks.**~~ Feito no branch `feat/backtest-console`: `GoldEngine.Tools.Backtest quality`. O mesmo branch traz o console de backtest ponta a ponta (`run`), candles a partir de ticks e `TickExport --spec-out` (veja `docs/BACKTEST_CONSOLE.md`).
 5. **Martingale e grade de volume (só se for conectado).** `StopReversalSimulator` propõe `volume * multiplicador` sem conhecer o `InstrumentSpecification`. Ele continua isolado; se algum dia for ligado ao `SimulationExecutor`, use `FloorToVolumeStep`, senão o executor rejeita o volume.
 6. ~~Atualize `docs/INTEGRATION_STATUS.md` e o README (seção Roadmap).~~ Atualizados no mesmo branch.
