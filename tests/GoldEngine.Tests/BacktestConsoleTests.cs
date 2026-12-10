@@ -137,6 +137,69 @@ public sealed class BacktestConsoleTests : IDisposable
         Assert.Contains("same-millisecond ticks=1", text);
     }
 
+    [Fact]
+    public async Task TradesOutMustNotBeAnInputFile()
+    {
+        var (ticks, spec) = await WriteInputs(Tick(0, 100m, 100.02m));
+        var error = new StringWriter();
+
+        var code = await BacktestCommand.RunAsync(
+            ["run", "--ticks", ticks, "--spec", spec, "--strategy", "none", "--trades-out", ticks],
+            new StringWriter(), error, CancellationToken.None);
+
+        Assert.Equal(2, code);
+        Assert.Contains("--trades-out", error.ToString());
+        Assert.StartsWith("time,bid,ask", await File.ReadAllTextAsync(ticks));
+    }
+
+    [Fact]
+    public async Task ExistingTradesFileIsKeptUnlessOverwrite()
+    {
+        var (ticks, spec) = await WriteInputs(Tick(0, 100m, 100.02m));
+        var trades = Path.Combine(_directory, "trades.jsonl");
+        await File.WriteAllTextAsync(trades, "keep");
+        string[] args = ["run", "--ticks", ticks, "--spec", spec, "--strategy", "none", "--trades-out", trades];
+
+        var refused = await BacktestCommand.RunAsync(args, new StringWriter(), new StringWriter(), CancellationToken.None);
+        var kept = await File.ReadAllTextAsync(trades);
+        var replaced = await BacktestCommand.RunAsync(
+            [.. args, "--overwrite"], new StringWriter(), new StringWriter(), CancellationToken.None);
+
+        Assert.Equal(1, refused);
+        Assert.Equal("keep", kept);
+        Assert.Equal(0, replaced);
+        Assert.Equal("", await File.ReadAllTextAsync(trades));
+    }
+
+    [Fact]
+    public async Task ATickFileWithoutCandlesFails()
+    {
+        var (ticks, spec) = await WriteInputs();
+        var error = new StringWriter();
+
+        var code = await BacktestCommand.RunAsync(
+            ["run", "--ticks", ticks, "--spec", spec, "--strategy", "none"],
+            new StringWriter(), error, CancellationToken.None);
+
+        Assert.Equal(1, code);
+        Assert.Contains("no candles", error.ToString());
+    }
+
+    [Fact]
+    public async Task QualityFailuresAreReportedAsQualityFailures()
+    {
+        var (ticks, _) = await WriteInputs();
+        await File.WriteAllTextAsync(ticks, "wrong header\n");
+        var error = new StringWriter();
+
+        var code = await BacktestCommand.RunAsync(
+            ["quality", "--ticks", ticks, "--symbol", "TEST.SYM", "--max-spread", "0.5"],
+            new StringWriter(), error, CancellationToken.None);
+
+        Assert.Equal(1, code);
+        Assert.Contains("Tick quality failed:", error.ToString());
+    }
+
     private static QuoteTick Tick(double seconds, decimal bid, decimal ask) =>
         new("TEST.SYM", bid, ask, T0.AddSeconds(seconds));
 
