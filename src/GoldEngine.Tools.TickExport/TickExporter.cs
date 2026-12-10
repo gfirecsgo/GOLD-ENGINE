@@ -44,23 +44,27 @@ public static class TickExporter
         if (File.Exists(target) && !overwrite)
             throw new IOException($"Output file already exists: {target}. Use --overwrite to replace it.");
 
-        var partial = target + PartialSuffix;
+        // A name unique to this run: a concurrent or crashed run's partial file is never reused or deleted.
+        var partial = $"{target}.{Guid.NewGuid():N}{PartialSuffix}";
         var bounds = new TickBounds();
         long count;
+        var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
-            await using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (stream.ConfigureAwait(false))
             {
                 var ticks = adapter.GetHistoricalTicksAsync(
                     request.Symbol, request.FromUtc, request.ToUtc, cancellationToken);
                 count = await HistoricalTickCsv
                     .WriteAsync(stream, request.Symbol, Track(ticks, bounds, cancellationToken), cancellationToken)
                     .ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
             }
 
             if (count == 0)
             {
-                File.Delete(partial);
+                TryDelete(partial);
                 return new TickExportSummary(0, null, null);
             }
 
@@ -68,11 +72,24 @@ public static class TickExporter
         }
         catch
         {
-            File.Delete(partial);
+            TryDelete(partial);
             throw;
         }
 
         return new TickExportSummary(count, bounds.First, bounds.Last);
+    }
+
+    // Cleanup must never replace the original failure with a secondary file-system error.
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the uniquely named .partial file is left for the user to remove.
+        }
     }
 
     private static async IAsyncEnumerable<QuoteTick> Track(

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace GoldEngine.Tools.TickExport;
 
@@ -15,29 +14,39 @@ public sealed record TickExportOptions(
     int TickChunkMinutes,
     bool Overwrite);
 
-public static partial class TickExportArguments
+public static class TickExportArguments
 {
     public const string Usage = """
         Usage: GoldEngine.Tools.TickExport --symbol <name> --from <utc> --to <utc> --out <file.csv>
                  [--python <exe>] [--worker <mt5_readonly_worker.py>] [--terminal <terminal64.exe>]
-                 [--chunk-minutes <n>] [--overwrite]
+                 [--chunk-minutes <1-1440>] [--overwrite]
 
           Downloads recorded Bid/Ask ticks in [from, to) from an MT5 terminal that is
           already running and logged in, and writes them as time,bid,ask CSV.
-          Times need an explicit offset, e.g. 2026-01-05T00:00:00Z.
+          Times are ISO-8601 with an explicit offset, e.g. 2026-01-05T00:00:00Z.
+          No file is written when the terminal returns no ticks (exit code 3).
           Read-only: no orders, no credentials.
         """;
 
+    public const int MaxChunkMinutes = 1440;
+
     private const string DefaultPython = "python";
     private const int DefaultChunkMinutes = 60;
+    private const string OptionPrefix = "--";
+    private const string OverwriteFlag = "--overwrite";
     private static readonly string DefaultWorker = Path.Combine("tools", "mt5-readonly", "mt5_readonly_worker.py");
+
+    private static readonly string[] IsoFormats =
+    [
+        "yyyy-MM-dd'T'HH:mmK",
+        "yyyy-MM-dd'T'HH:mm:ssK",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"
+    ];
 
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "--symbol", "--from", "--to", "--out", "--python", "--worker", "--terminal", "--chunk-minutes"
     };
-
-    private const string OverwriteFlag = "--overwrite";
 
     public static bool TryParse(string[] args, out TickExportOptions? options, out string? error)
     {
@@ -52,10 +61,12 @@ public static partial class TickExportArguments
         var fromError = ParseUtc(values["--from"], "--from", out var fromUtc);
         var toError = ParseUtc(values["--to"], "--to", out var toUtc);
         var chunkError = ParseChunkMinutes(values, out var chunkMinutes);
-        error = fromError
+        error = ValidateSymbol(values["--symbol"])
+            ?? fromError
             ?? toError
             ?? (fromUtc < toUtc ? null : "--from must be earlier than --to.")
-            ?? chunkError;
+            ?? chunkError
+            ?? ValidatePath(values["--out"], "--out");
         if (error is not null)
             return false;
 
@@ -92,7 +103,7 @@ public static partial class TickExportArguments
                 return $"Unknown option '{name}'.";
             if (values.ContainsKey(name))
                 return $"Option {name} was given more than once.";
-            if (i + 1 >= args.Length)
+            if (i + 1 >= args.Length || args[i + 1].StartsWith(OptionPrefix, StringComparison.Ordinal))
                 return $"Option {name} requires a value.";
 
             var value = args[++i];
@@ -110,16 +121,25 @@ public static partial class TickExportArguments
         return missing.Length == 0 ? null : $"Missing required option(s): {string.Join(", ", missing)}.";
     }
 
+    private static string? ValidateSymbol(string symbol) =>
+        symbol == symbol.Trim() ? null : "--symbol must not have leading or trailing spaces.";
+
     private static string? ParseUtc(string value, string name, out DateTimeOffset utc)
     {
         utc = default;
-        if (!ExplicitOffset().IsMatch(value) ||
-            !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-            return $"{name} must be an ISO-8601 time with an explicit offset, e.g. 2026-01-05T00:00:00Z.";
+        if (!DateTimeOffset.TryParseExact(
+                value, IsoFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
+            !HasExplicitOffset(value))
+            return $"{name} must be an ISO-8601 date and time with an explicit offset, e.g. 2026-01-05T00:00:00Z.";
 
         utc = parsed.ToUniversalTime();
         return null;
     }
+
+    // "K" also accepts a value without any offset; require Z or +hh:mm / -hh:mm.
+    private static bool HasExplicitOffset(string value) =>
+        value.EndsWith('Z') ||
+        (value.Length > 6 && value[^6] is '+' or '-' && value[^3] == ':');
 
     private static string? ParseChunkMinutes(Dictionary<string, string> values, out int chunkMinutes)
     {
@@ -127,11 +147,22 @@ public static partial class TickExportArguments
         if (!values.TryGetValue("--chunk-minutes", out var raw))
             return null;
 
-        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out chunkMinutes) && chunkMinutes > 0
+        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out chunkMinutes) &&
+               chunkMinutes is > 0 and <= MaxChunkMinutes
             ? null
-            : "--chunk-minutes must be a positive whole number.";
+            : $"--chunk-minutes must be a whole number from 1 to {MaxChunkMinutes}.";
     }
 
-    [GeneratedRegex(@"(Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant)]
-    private static partial Regex ExplicitOffset();
+    private static string? ValidatePath(string path, string name)
+    {
+        try
+        {
+            _ = Path.GetFullPath(path);
+            return null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return $"{name} is not a valid file path.";
+        }
+    }
 }

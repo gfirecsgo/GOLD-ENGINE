@@ -1,61 +1,36 @@
 using GoldEngine.MT5;
 using GoldEngine.Tools.TickExport;
 
-const int ExitOk = 0;
-const int ExitFailure = 1;
-const int ExitUsage = 2;
-const int ExitNoTicks = 3;
-
-if (!TickExportArguments.TryParse(args, out var options, out var error))
-{
-    Console.Error.WriteLine(error);
-    Console.Error.WriteLine(TickExportArguments.Usage);
-    return ExitUsage;
-}
-
 using var cancellation = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
+
+// First Ctrl+C asks the download to stop cleanly; a second one terminates the process.
+ConsoleCancelEventHandler onCancel = (_, e) =>
 {
-    e.Cancel = true;
+    e.Cancel = !cancellation.IsCancellationRequested;
     cancellation.Cancel();
 };
+Console.CancelKeyPress += onCancel;
 
 try
 {
-    var transport = new Mt5PythonProcessTransport(new Mt5PythonTransportOptions(
-        options!.PythonExecutable,
-        options.WorkerScriptPath,
+    return await TickExportCommand.RunAsync(
+        args, CreateReadOnlyAdapter, Console.Out, Console.Error, cancellation.Token);
+}
+finally
+{
+    Console.CancelKeyPress -= onCancel;
+}
+
+static IReadOnlyMt5Adapter CreateReadOnlyAdapter(TickExportOptions options)
+{
+    var worker = Path.GetFullPath(options.WorkerScriptPath);
+    if (!File.Exists(worker))
+        throw new FileNotFoundException(
+            $"Worker script not found: {worker}. Run from the repository root or pass --worker.", worker);
+
+    return new Mt5ReadOnlyAdapter(new Mt5PythonProcessTransport(new Mt5PythonTransportOptions(
+        options.PythonExecutable,
+        worker,
         options.TerminalPath,
-        TickChunkMinutes: options.TickChunkMinutes));
-
-    await using var adapter = new Mt5ReadOnlyAdapter(transport);
-    await adapter.ConnectAsync(cancellation.Token);
-
-    var summary = await TickExporter.ExportToFileAsync(
-        adapter,
-        new TickExportRequest(options.Symbol, options.FromUtc, options.ToUtc),
-        options.OutputPath,
-        options.Overwrite,
-        cancellation.Token);
-
-    Console.WriteLine(summary.Describe(options.Symbol));
-    if (summary.Count == 0)
-    {
-        Console.Error.WriteLine("The terminal returned no ticks for this range; no file was written.");
-        return ExitNoTicks;
-    }
-
-    Console.WriteLine($"Saved {Path.GetFullPath(options.OutputPath)}");
-    return ExitOk;
-}
-catch (OperationCanceledException)
-{
-    Console.Error.WriteLine("Cancelled; no file was written.");
-    return ExitFailure;
-}
-catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException
-    or ArgumentException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-{
-    Console.Error.WriteLine($"Tick export failed: {exception.Message}");
-    return ExitFailure;
+        TickChunkMinutes: options.TickChunkMinutes)));
 }
