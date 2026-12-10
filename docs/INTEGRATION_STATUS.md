@@ -21,6 +21,9 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 - Realized PnL uses the same loss tick value as sizing: `SimulatedTradeCalculator` converts a winning move with `TickValue` and a losing move, spread and slippage with `LossTickValue` (`TickValueLoss` when MT5 supplies it). See `docs/FINANCIAL_ACCOUNTING.md`.
 - Read-only historical Bid/Ask tick download through the same MT5 adapter (`GetHistoricalTicksAsync`), a strict tick CSV format (`HistoricalTickCsv`) for reproducible runs, and `TickQuoteProvider`, which feeds one no-look-ahead quote per candle to the backtest runner.
 - `GoldEngine.Tools.TickExport`, a read-only console that downloads a tick range from the logged-in MT5 terminal and saves it as tick CSV, printing the count and the first/last tick time (see `docs/MT5_READ_ONLY_ADAPTER.md`).
+- `TickQualityAnalyzer`: a read-only report of tick gaps above a threshold, spreads above a threshold and same-millisecond ticks; data is never changed.
+- `TickCandleAggregator` (Bid OHLC candles from ticks per UTC bucket, tick count as volume) and `InstrumentSpecificationJson` (strict symbol metadata file); `TickExport --spec-out` saves the terminal's metadata in that format.
+- `GoldEngine.Tools.Backtest`, a console that runs the pipeline end to end from a tick CSV and a spec JSON: `quality` prints the tick report, `run` backtests with `none` or `plumbing-test` (a pipeline check, not a trading strategy) and prints accounting (see `docs/BACKTEST_CONSOLE.md`). `HistoricalTradeLifecycle.RunWithPositionAsync` lets a strategy see the open simulated position.
 - Optional tick-exit mode: `HistoricalTradeLifecycle` can check stop/target on every tick between candles, in time order, with ticks from `TickQuoteProvider.GetCandleTicksAsync` (long exits at Bid, short at Ask). The default stays one snapshot quote per candle (see `docs/HISTORICAL_REPLAY.md`).
 
 ## Validation
@@ -38,6 +41,7 @@ Locally on the same commit, `python -m unittest discover -s tools/mt5-readonly -
 ## Usable now
 
 - Historical CSV replay and deterministic quote-driven backtesting for a callback supplied by the user.
+- From exported files: tick quality report and a backtest run with the console (pipeline check strategies only; no real strategy signals).
 - Single simulated position at a time; the runner does not invent a strategy, intrabar path or fills.
 - Accounting, scenario comparisons, JSONL persistence and risk sizing.
 
@@ -47,7 +51,6 @@ Locally on the same commit, `python -m unittest discover -s tools/mt5-readonly -
 |---|---|
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
 | Run against the real terminal | Candle and tick download are implemented and tested with fake workers only. They must be run once on the user's Windows MT5 demo terminal to confirm symbol name, metadata, tick coverage and timestamps. |
-| Tick quality report | Not started: report gaps above a configurable limit, abnormal spreads and same-millisecond ticks from a tick CSV, without changing data. |
 | MT5 connect timeout | With the MetaTrader5 package installed but no terminal running, `initialize` can wait indefinitely; `Mt5PythonProcessTransport.ConnectAsync` has no timeout of its own yet. Open and log in to MT5 before running the tick export. |
 | Paper trading | Needs a live strategy feed and validated signals; not ready. |
 | Hantec XAUUSD metadata and tick files | Must be downloaded from the actual MT5 terminal with the new tick download; no broker values are assumed. |

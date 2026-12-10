@@ -40,16 +40,16 @@ Faça nesta ordem e pare ao fim do bloco:
 1. ~~**Saídas por tick.**~~ Feito no PR #40.
 2. ~~**Ferramenta de exportação de ticks.**~~ Feito no PR #41.
 3. **Timeout de conexão do MT5.** `Mt5PythonProcessTransport.ConnectAsync` pode esperar para sempre se o pacote MetaTrader5 estiver instalado sem terminal aberto. Adicione um timeout configurável, com teste primeiro.
-4. **Relatório de qualidade dos ticks.** A partir de um CSV, liste buracos maiores que um limite configurável, spreads anormais e ticks com o mesmo milissegundo. Só relatar, nunca corrigir dados.
+4. ~~**Relatório de qualidade dos ticks.**~~ Feito no branch `feat/backtest-console`: `GoldEngine.Tools.Backtest quality`. O mesmo branch traz o console de backtest ponta a ponta (`run`), candles a partir de ticks e `TickExport --spec-out` (veja `docs/BACKTEST_CONSOLE.md`).
 5. **Martingale e grade de volume (só se for conectado).** `StopReversalSimulator` propõe `volume * multiplicador` sem conhecer o `InstrumentSpecification`. Ele continua isolado; se algum dia for ligado ao `SimulationExecutor`, use `FloorToVolumeStep`, senão o executor rejeita o volume.
-6. Atualize `docs/INTEGRATION_STATUS.md` e o README (seção Roadmap) com o que de fato funciona.
+6. ~~Atualize `docs/INTEGRATION_STATUS.md` e o README (seção Roadmap).~~ Atualizados no mesmo branch.
 
 ## Bloco B — depende do terminal MT5 do Henrique (Windows, conta demo Hantec)
 Não é possível fazer no ambiente de nuvem. Prepare e explique o passo a passo:
 1. Instalar Python 3.10+ e `pip install MetaTrader5` na máquina com o MT5 logado na demo.
-2. Rodar a exportação (Bloco A.2) para o símbolo exato do Market Watch (por exemplo `XAUUSDm`) num intervalo curto, como 1 dia.
+2. Rodar a exportação (Bloco A.2) para o símbolo exato do Market Watch (por exemplo `XAUUSDm`) num intervalo curto, como 1 dia, com `--spec-out` para salvar os metadados.
 3. Conferir os metadados retornados (tamanho do contrato, tick size/value, **tick value de perda**, volume mínimo/passo/máximo, stops level, moeda da conta) e a cobertura dos ticks. Confirmar se o volume mínimo é múltiplo do passo e se `TickValueLoss` difere de `TickValue`. Anotar em `docs/` **sem** dados da conta.
-4. Rodar um backtest de fumaça com uma estratégia de teste explícita, que não seja Fimathe, só para validar o encanamento.
+4. Rodar `GoldEngine.Tools.Backtest quality` e depois `run --strategy plumbing-test` sobre esses arquivos, só para validar o encanamento (comandos em `docs/BACKTEST_CONSOLE.md`).
 
 ## Bloco C — depende das regras originais da estratégia
 Fimathe e Costurada continuam desligados até que o Henrique forneça material primário (aulas do curso e exemplos de gráfico suficientes). Quando houver material:
