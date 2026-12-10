@@ -1,5 +1,6 @@
 using System.Globalization;
 using GoldEngine.Core;
+using GoldEngine.Risk;
 using static GoldEngine.Tests.TestData;
 
 namespace GoldEngine.Tests;
@@ -37,15 +38,27 @@ public sealed class InstrumentSpecificationVolumeAndTickValueTests
         Assert.Equal(Parse(expected), Grid.FloorToVolumeStep(Parse(volume)));
 
     [Theory]
-    [InlineData("0.069")]
-    [InlineData("0.5")]
-    [InlineData("0.11")]
-    public void FlooredVolumeWithinMaximumIsTradable(string volume)
+    [InlineData("0.11")] // maximum on the grid
+    [InlineData("0.12")] // maximum off the grid -> floored to 0.11
+    public void SizerCapAtMaximumIsTradable(string maximum)
     {
-        var floored = Grid.FloorToVolumeStep(Parse(volume));
-        var capped = floored > Grid.MaximumVolume ? Grid.FloorToVolumeStep(Grid.MaximumVolume!.Value) : floored;
+        var spec = Grid with { MaximumVolume = Parse(maximum) };
 
-        Assert.True(Grid.IsTradableVolume(capped));
+        var result = PositionSizer.Calculate(spec, TradeSide.Buy, 100m, 99m, 1000m);
+
+        Assert.Equal("VOLUME_CAPPED_AT_MAXIMUM", result.ReasonCode);
+        Assert.Equal(0.11m, result.Volume);
+        Assert.True(spec.IsTradableVolume(result.Volume));
+    }
+
+    [Fact]
+    public void NonPositiveStepIsNeverTradableAndFloorsToZero()
+    {
+        var invalid = Grid with { VolumeStep = 0m };
+
+        Assert.False(invalid.IsValid);
+        Assert.False(invalid.IsTradableVolume(0.05m));
+        Assert.Equal(0m, invalid.FloorToVolumeStep(0.07m));
     }
 
     [Fact]

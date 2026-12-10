@@ -53,18 +53,21 @@ public sealed record InstrumentSpecification(
     /// Broker volume grid: at least <see cref="MinimumVolume"/>, at most
     /// <see cref="MaximumVolume"/> when known, and a whole number of
     /// <see cref="VolumeStep"/>s above the minimum (min + k * step).
+    /// Always false for a non-positive step; callers should check <see cref="IsValid"/> first.
     /// </summary>
     public bool IsTradableVolume(decimal volume) =>
+        VolumeStep > 0m &&
         volume >= MinimumVolume &&
         (volume - MinimumVolume) % VolumeStep == 0m &&
         (MaximumVolume is not { } maximum || volume <= maximum);
 
     /// <summary>
     /// Largest volume on the broker grid (min + k * step) that does not exceed
-    /// <paramref name="volume"/>, ignoring the maximum. Returns 0 below the minimum.
+    /// <paramref name="volume"/>, ignoring the maximum. Returns 0 below the minimum
+    /// or for a non-positive step; callers should check <see cref="IsValid"/> first.
     /// </summary>
     public decimal FloorToVolumeStep(decimal volume) =>
-        volume < MinimumVolume
+        VolumeStep <= 0m || volume < MinimumVolume
             ? 0m
             : MinimumVolume + decimal.Floor((volume - MinimumVolume) / VolumeStep) * VolumeStep;
 

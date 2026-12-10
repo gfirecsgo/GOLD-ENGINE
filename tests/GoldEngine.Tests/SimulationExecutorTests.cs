@@ -121,9 +121,12 @@ public sealed class SimulationExecutorTests
     [InlineData("0.03")] // below broker minimum
     [InlineData("0.06")] // multiple of step, but off the minimum-anchored grid
     [InlineData("0.08")]
+    [InlineData("0.11")] // on the grid, above maximum
+    [InlineData("0")]
+    [InlineData("-0.05")]
     public void RejectsVolumeOffTheBrokerVolumeGrid(string volume)
     {
-        var spec = Spec(minimumVolume: 0.05m, volumeStep: 0.02m);
+        var spec = Spec(minimumVolume: 0.05m, volumeStep: 0.02m) with { MaximumVolume = 0.09m };
         var intent = Intent(volume: decimal.Parse(volume, CultureInfo.InvariantCulture));
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
