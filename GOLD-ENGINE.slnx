@@ -7,6 +7,9 @@
   <Project Path="src/GoldEngine.Strategy/GoldEngine.Strategy.csproj" />
   <Project Path="src/GoldEngine.Risk/GoldEngine.Risk.csproj" />
   <Project Path="src/GoldEngine.Execution/GoldEngine.Execution.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/GoldEngine.Tools.TickExport/GoldEngine.Tools.TickExport.csproj" />
+  </Folder>
   <Project Path="src/GoldEngine.Accounting/GoldEngine.Accounting.csproj" />
   <Project Path="src/GoldEngine.PositionManager/GoldEngine.PositionManager.csproj" />
   <Project Path="src/GoldEngine.Session/GoldEngine.Session.csproj" />
