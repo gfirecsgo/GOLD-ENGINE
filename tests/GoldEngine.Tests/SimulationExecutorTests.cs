@@ -1,3 +1,4 @@
+using System.Globalization;
 using GoldEngine.Core;
 using GoldEngine.Execution;
 using static GoldEngine.Tests.TestData;
@@ -114,6 +115,32 @@ public sealed class SimulationExecutorTests
 
         Assert.Throws<ArgumentException>(() =>
             _executor.Fill(intent, Spec(), 99.99m, 100.01m, 0m, 0m, T0, ExecutionMode.Backtest));
+    }
+
+    [Theory]
+    [InlineData("0.03")] // below broker minimum
+    [InlineData("0.06")] // multiple of step, but off the minimum-anchored grid
+    [InlineData("0.08")]
+    [InlineData("0.11")] // on the grid, above maximum
+    [InlineData("0")]
+    [InlineData("-0.05")]
+    public void RejectsVolumeOffTheBrokerVolumeGrid(string volume)
+    {
+        var spec = Spec(minimumVolume: 0.05m, volumeStep: 0.02m) with { MaximumVolume = 0.09m };
+        var intent = Intent(volume: decimal.Parse(volume, CultureInfo.InvariantCulture));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _executor.Fill(intent, spec, 99.99m, 100.01m, 0m, 0m, T0, ExecutionMode.Backtest));
+    }
+
+    [Fact]
+    public void AcceptsVolumeOnTheMinimumAnchoredGrid()
+    {
+        var spec = Spec(minimumVolume: 0.05m, volumeStep: 0.02m);
+
+        var fill = _executor.Fill(Intent(volume: 0.07m), spec, 99.99m, 100.01m, 0m, 0m, T0, ExecutionMode.Backtest);
+
+        Assert.Equal(0.07m, fill.Volume);
     }
 
     private SimulatedFill Fill(

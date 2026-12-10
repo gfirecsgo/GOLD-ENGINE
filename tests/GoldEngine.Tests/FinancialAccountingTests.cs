@@ -53,6 +53,47 @@ public sealed class FinancialAccountingTests
         Assert.Equal("ACC", trade.AccountCurrency);
     }
 
+    // Synthetic TEST.SYM values: profit and loss tick values differ, as they can
+    // when the account currency differs from the quote currency.
+    private static InstrumentSpecification SpecWithDistinctLossTickValue() =>
+        TestData.Spec() with { TickValueLoss = 1.25m };
+
+    private static (SimulatedFill Entry, SimulatedFill Exit) LongRoundTrip(decimal exitQuote) =>
+        (new SimulatedFill("TEST.SYM", TradeSide.Buy, 100m, 100.01m, 100.02m,
+            1m, 0.02m, 1m, 0m, T0, ExecutionMode.Backtest),
+         new SimulatedFill("TEST.SYM", TradeSide.Sell, exitQuote, exitQuote, exitQuote,
+            1m, 0.02m, 0m, 0m, T0.AddMinutes(1), ExecutionMode.Backtest));
+
+    [Fact]
+    public void CalculatorConvertsLosingGrossAndCostsWithLossTickValue()
+    {
+        // Midpoints 100.00 -> 99.00: -100 ticks.
+        var (entry, exit) = LongRoundTrip(98.99m);
+
+        var trade = SimulatedTradeCalculator.CreateClosedTrade(
+            "loss", entry, exit, SpecWithDistinctLossTickValue(), "session-a", "stop");
+
+        Assert.Equal(-125m, trade.GrossPnl);
+        Assert.Equal(2.5m, trade.SpreadCost);   // 2 ticks x 1.25
+        Assert.Equal(1.25m, trade.SlippageCost); // 1 tick x 1.25
+        Assert.Equal(-128.75m, trade.NetPnl);
+    }
+
+    [Fact]
+    public void CalculatorConvertsWinningGrossWithTickValueAndCostsWithLossTickValue()
+    {
+        // Midpoints 100.00 -> 101.00: +100 ticks.
+        var (entry, exit) = LongRoundTrip(100.99m);
+
+        var trade = SimulatedTradeCalculator.CreateClosedTrade(
+            "win", entry, exit, SpecWithDistinctLossTickValue(), "session-a", "target");
+
+        Assert.Equal(100m, trade.GrossPnl);
+        Assert.Equal(2.5m, trade.SpreadCost);
+        Assert.Equal(1.25m, trade.SlippageCost);
+        Assert.Equal(96.25m, trade.NetPnl);
+    }
+
     [Fact]
     public void CalculatorAppliesTradeDirectionAndRejectsMismatchedFills()
     {
