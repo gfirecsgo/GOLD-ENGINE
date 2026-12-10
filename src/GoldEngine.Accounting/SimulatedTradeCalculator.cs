@@ -7,9 +7,11 @@ namespace GoldEngine.Accounting;
 public static class SimulatedTradeCalculator
 {
     /// <summary>
-    /// Calculates gross PnL from midpoint movement using the supplied tick size
-    /// and account-currency tick value. Spread, slippage, and fill commissions
-    /// are then recorded separately, so they are not counted twice.
+    /// Calculates gross PnL from midpoint movement using the supplied tick size.
+    /// A winning move is converted with <see cref="InstrumentSpecification.TickValue"/>;
+    /// a losing move, spread, and slippage use <see cref="InstrumentSpecification.LossTickValue"/>,
+    /// the same value position sizing uses. Spread, slippage, and fill commissions
+    /// are recorded separately, so they are not counted twice.
     /// </summary>
     public static SimulatedTrade CreateClosedTrade(
         string tradeId,
@@ -49,11 +51,12 @@ public static class SimulatedTradeCalculator
             ? exitMid - entryMid
             : entryMid - exitMid;
         var volume = entryFill.Volume;
-        var grossPnl = signedPriceMove / specification.TickSize * specification.TickValue * volume;
+        var grossTickValue = signedPriceMove < 0m ? specification.LossTickValue : specification.TickValue;
+        var grossPnl = signedPriceMove / specification.TickSize * grossTickValue * volume;
         var spreadCost = (entryFill.Spread + exitFill.Spread) / 2m
-            / specification.TickSize * specification.TickValue * volume;
+            / specification.TickSize * specification.LossTickValue * volume;
         var slippageCost = (entryFill.SlippageTicks + exitFill.SlippageTicks)
-            * specification.TickValue * volume;
+            * specification.LossTickValue * volume;
 
         var trade = new SimulatedTrade(
             tradeId,

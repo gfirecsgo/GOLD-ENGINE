@@ -244,9 +244,7 @@ public sealed class HistoricalTradeLifecycle
             throw new InvalidDataException("Intent symbol does not match the instrument specification.");
         if (!Enum.IsDefined(intent.Side))
             throw new InvalidDataException("Intent side is invalid.");
-        if (intent.Volume < specification.MinimumVolume ||
-            intent.Volume % specification.VolumeStep != 0m ||
-            (specification.MaximumVolume is { } maximum && intent.Volume > maximum))
+        if (!specification.IsTradableVolume(intent.Volume))
             throw new InvalidDataException("Intent volume violates broker minimum, step, or maximum.");
         if (intent.EntryPrice % specification.TickSize != 0m ||
             intent.StopPrice % specification.TickSize != 0m ||

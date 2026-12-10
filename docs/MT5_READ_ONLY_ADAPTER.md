@@ -57,6 +57,24 @@ await using var quotes = new TickQuoteProvider(
 - The terminal only returns ticks it has (or can download from the broker server). Very old ranges may be empty or partial; check the count and the first/last tick time before trusting a file.
 - `TickQuoteProvider` gives each candle the last tick before that candle's close (never a later tick) and returns null — failing the run closed — when there is no tick or it is older than `maxStaleness`. By default exits are only checked at those snapshots; pass `quotes.GetCandleTicksAsync` to the tick-exit overload of `HistoricalTradeLifecycle.RunAsync` to check stop/target on every tick (see `docs/HISTORICAL_REPLAY.md`).
 
+## Tick export console
+
+`src/GoldEngine.Tools.TickExport` wraps the same read-only adapter and `HistoricalTickCsv` in a small command. Run it from the repository root on the Windows machine where MT5 is open and logged in (no credentials are passed):
+
+```powershell
+dotnet run --project src/GoldEngine.Tools.TickExport -c Release -- `
+  --symbol XAUUSDm --from 2026-01-05T00:00:00Z --to 2026-01-06T00:00:00Z `
+  --out C:\gold-data\XAUUSDm_2026-01-05.ticks.csv
+```
+
+- Required: `--symbol` (exact Market Watch name), `--from`, `--to` (ISO-8601 with an explicit offset such as `Z`; normalized to UTC; range `[from, to)`), `--out`.
+- Optional: `--python` (default `python`), `--worker` (default `tools/mt5-readonly/mt5_readonly_worker.py`, relative to the current folder; checked before starting), `--terminal` (path to `terminal64.exe`), `--chunk-minutes` (1 to 1440, default 60), `--overwrite`.
+- Unknown or repeated options, an option name given as a value (for example `--out --overwrite`) and times without a date or offset are rejected; there is no login, password or server option.
+- Open MT5 and log in before running. If no terminal is running, the MetaTrader5 package may wait for one indefinitely on connect; stop with Ctrl+C (a second Ctrl+C terminates).
+- On success it prints, for example, `XAUUSDm ticks=123456 first=2026-01-05T00:00:00.120Z last=2026-01-05T23:59:59.870Z`. Check the count and the first/last times before trusting a file.
+- The file is written to a uniquely named `<out>.<id>.partial`, flushed to disk and renamed only after a complete, non-empty download, so a failure or Ctrl+C never leaves a truncated CSV and another run's partial file is never touched. An existing file is kept unless `--overwrite` is given; with no ticks, an existing file is left unchanged.
+- Exit codes: `0` saved, `1` failed or cancelled, `2` invalid arguments, `3` the terminal returned no ticks (no file written).
+
 ## Data and limits
 
 - Symbol values come from the connected terminal/account: contract size, tick size/value, loss tick value, minimum/step/maximum volume, stop level, point size, and account currency. Missing or invalid required values fail closed.

@@ -44,8 +44,8 @@ public sealed class SimulationExecutor
         if (!Enum.IsDefined(mode))
             throw new ArgumentOutOfRangeException(nameof(mode));
 
-        if (intent.Volume <= 0m)
-            throw new ArgumentOutOfRangeException(nameof(intent), "Volume must be positive.");
+        if (!specification.IsTradableVolume(intent.Volume))
+            throw new ArgumentOutOfRangeException(nameof(intent), "Volume violates broker minimum, step, or maximum.");
 
         if (intent.EntryPrice <= 0m)
             throw new ArgumentOutOfRangeException(nameof(intent), "Requested entry price must be positive.");

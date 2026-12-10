@@ -43,8 +43,33 @@ public sealed record InstrumentSpecification(
     decimal? MaximumVolume = null,
     decimal? Point = null)
 {
-    /// <summary>Tick value to use when estimating a loss.</summary>
+    /// <summary>
+    /// Tick value for losing price moves and trading costs; falls back to
+    /// <see cref="TickValue"/> when the broker reports no separate loss value.
+    /// </summary>
     public decimal LossTickValue => TickValueLoss ?? TickValue;
+
+    /// <summary>
+    /// Broker volume grid: at least <see cref="MinimumVolume"/>, at most
+    /// <see cref="MaximumVolume"/> when known, and a whole number of
+    /// <see cref="VolumeStep"/>s above the minimum (min + k * step).
+    /// Always false for a non-positive step; callers should check <see cref="IsValid"/> first.
+    /// </summary>
+    public bool IsTradableVolume(decimal volume) =>
+        VolumeStep > 0m &&
+        volume >= MinimumVolume &&
+        (volume - MinimumVolume) % VolumeStep == 0m &&
+        (MaximumVolume is not { } maximum || volume <= maximum);
+
+    /// <summary>
+    /// Largest volume on the broker grid (min + k * step) that does not exceed
+    /// <paramref name="volume"/>, ignoring the maximum. Returns 0 below the minimum
+    /// or for a non-positive step; callers should check <see cref="IsValid"/> first.
+    /// </summary>
+    public decimal FloorToVolumeStep(decimal volume) =>
+        VolumeStep <= 0m || volume < MinimumVolume
+            ? 0m
+            : MinimumVolume + decimal.Floor((volume - MinimumVolume) / VolumeStep) * VolumeStep;
 
     /// <summary>Broker minimum stop distance in price units, or null if unknown.</summary>
     public decimal? StopsLevelDistance =>

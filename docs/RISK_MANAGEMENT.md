@@ -27,7 +27,7 @@ If minimum tradable volume exceeds the configured risk budget, the engine must r
 
 ## Pre-trade gate (`PreTradeRisk`)
 1. `RiskGuard`: kill switch, configuration, daily loss (realized + unrealized - costs), consecutive losses, open positions.
-2. `PositionSizer`: stop side, tick alignment, broker stops level, volume step/min/max.
+2. `PositionSizer`: stop side, tick alignment, broker stops level, volume step/min/max. Volumes are floored onto the broker grid anchored at the minimum (`min + k * step`, `InstrumentSpecification.FloorToVolumeStep`). `SimulationExecutor` and `HistoricalTradeLifecycle` validate intents with the same rule (`InstrumentSpecification.IsTradableVolume`), so every size the sizer returns is accepted downstream.
 3. Daily room: worst-case loss of the new trade must fit inside `MaximumDailyLoss + daily P/L - open risk to stops`.
 
 Any failure rejects with a reason code. Size is never reduced to squeeze into the remaining room and never increased after a loss.
