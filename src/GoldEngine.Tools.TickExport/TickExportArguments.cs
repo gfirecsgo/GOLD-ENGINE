@@ -12,18 +12,22 @@ public sealed record TickExportOptions(
     string WorkerScriptPath,
     string? TerminalPath,
     int TickChunkMinutes,
-    bool Overwrite);
+    bool Overwrite,
+    string? SpecOutputPath = null);
 
 public static class TickExportArguments
 {
     public const string Usage = """
         Usage: GoldEngine.Tools.TickExport --symbol <name> --from <utc> --to <utc> --out <file.csv>
                  [--python <exe>] [--worker <mt5_readonly_worker.py>] [--terminal <terminal64.exe>]
-                 [--chunk-minutes <1-1440>] [--overwrite]
+                 [--chunk-minutes <1-1440>] [--spec-out <spec.json>] [--overwrite]
 
           Downloads recorded Bid/Ask ticks in [from, to) from an MT5 terminal that is
           already running and logged in, and writes them as time,bid,ask CSV.
           Times are ISO-8601 with an explicit offset, e.g. 2026-01-05T00:00:00Z.
+          --spec-out also saves the symbol metadata the terminal reports (contract size,
+          tick size/value, volume grid, stops level, account currency) as JSON for the
+          backtest console; it holds no account data.
           No file is written when the terminal returns no ticks (exit code 3).
           Read-only: no orders, no credentials.
         """;
@@ -45,7 +49,7 @@ public static class TickExportArguments
 
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "--symbol", "--from", "--to", "--out", "--python", "--worker", "--terminal", "--chunk-minutes"
+        "--symbol", "--from", "--to", "--out", "--python", "--worker", "--terminal", "--chunk-minutes", "--spec-out"
     };
 
     public static bool TryParse(string[] args, out TickExportOptions? options, out string? error)
@@ -66,7 +70,12 @@ public static class TickExportArguments
             ?? toError
             ?? (fromUtc < toUtc ? null : "--from must be earlier than --to.")
             ?? chunkError
-            ?? ValidatePath(values["--out"], "--out");
+            ?? ValidatePath(values["--out"], "--out")
+            ?? (values.TryGetValue("--spec-out", out var specOut) ? ValidatePath(specOut, "--spec-out") : null)
+            ?? (values.TryGetValue("--spec-out", out var specPath) &&
+                string.Equals(Path.GetFullPath(specPath), Path.GetFullPath(values["--out"]), StringComparison.OrdinalIgnoreCase)
+                ? "--spec-out must be a different file from --out."
+                : null);
         if (error is not null)
             return false;
 
@@ -79,7 +88,8 @@ public static class TickExportArguments
             values.GetValueOrDefault("--worker", DefaultWorker),
             values.GetValueOrDefault("--terminal"),
             chunkMinutes,
-            overwrite);
+            overwrite,
+            values.GetValueOrDefault("--spec-out"));
         return true;
     }
 
