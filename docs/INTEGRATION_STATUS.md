@@ -41,7 +41,6 @@ GitHub Actions on `main` at commit `7a4f04995ee8569ac84c85c9a4b5928daf51250c` us
 |---|---|
 | Fimathe / Costurada signals | Rules have not been validated against primary course material and enough chart examples. Fimathe fails closed; Costurada remains pending. |
 | Run against the real terminal | Candle and tick download are implemented and tested with fake workers only. They must be run once on the user's Windows MT5 demo terminal to confirm symbol name, metadata, tick coverage and timestamps. |
-| Tick-level exits | The lifecycle checks stop/target only at one quote per candle. Checking every tick between candles is not implemented yet. |
 | Paper trading | Needs a live strategy feed and validated signals; not ready. |
 | Hantec XAUUSD metadata and tick files | Must be downloaded from the actual MT5 terminal with the new tick download; no broker values are assumed. |
 | Swap, currency conversion and session classification | Not inferred; the backtest caller must supply these explicitly. |

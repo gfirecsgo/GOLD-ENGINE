@@ -55,7 +55,7 @@ await using var quotes = new TickQuoteProvider(
 - Stopping the enumeration early sends `cancel_ticks`; the worker stops between chunks and the bridge stays usable. If it does not confirm within 10 s, the worker process is killed.
 - Candle subscriptions and tick downloads cannot run at the same time on one transport.
 - The terminal only returns ticks it has (or can download from the broker server). Very old ranges may be empty or partial; check the count and the first/last tick time before trusting a file.
-- `TickQuoteProvider` gives each candle the last tick before that candle's close (never a later tick) and returns null — failing the run closed — when there is no tick or it is older than `maxStaleness`. One quote per candle means exits are only checked at those snapshots, not at every tick.
+- `TickQuoteProvider` gives each candle the last tick before that candle's close (never a later tick) and returns null — failing the run closed — when there is no tick or it is older than `maxStaleness`. By default exits are only checked at those snapshots; pass `quotes.GetCandleTicksAsync` to the tick-exit overload of `HistoricalTradeLifecycle.RunAsync` to check stop/target on every tick (see `docs/HISTORICAL_REPLAY.md`).
 
 ## Data and limits
 
