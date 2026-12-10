@@ -27,19 +27,26 @@ Você vai continuar o projeto **GOLD-ENGINE** em https://github.com/gfirecsgo/GO
 - Contabilidade, métricas, comparação de cenários, JSONL, dimensionamento de posição e bloqueio de risco.
 - Transporte Python read-only do MT5 para metadados, candles fechados e **download de ticks históricos Bid/Ask** (`GetHistoricalTicksAsync`).
 - `HistoricalTickCsv` (formato `time,bid,ask`) e `TickQuoteProvider`, que entrega uma cotação por candle sem olhar o futuro.
+- `GoldEngine.Tools.TickExport` (PR #41): console read-only que baixa um intervalo de ticks do terminal logado e salva em CSV.
+- Regra única de volume (PR #42): `InstrumentSpecification.IsTradableVolume` / `FloorToVolumeStep` (`min + k * step`, até o máximo), usada por `PositionSizer`, `SimulationExecutor` e `HistoricalTradeLifecycle`.
+- PnL realizado com o mesmo tick value de perda do dimensionamento (PR #42): ganho usa `TickValue`; perda, spread e slippage usam `LossTickValue`.
+
+Situação em 2026-12-10: `main` em `3eaf821`, CI verde com 488 testes .NET; 7 testes Python passando localmente.
 
 ## Bloco A — pode ser feito só com o repositório
 Faça nesta ordem e pare ao fim do bloco:
-1. **Saídas por tick.** Hoje o stop e o alvo só são checados numa cotação por candle. Adicione ao `HistoricalTradeLifecycle` um modo opcional que receba os ticks entre os snapshots e avalie o stop/alvo em cada tick, em ordem e sem olhar o futuro. Long sai no Bid, short no Ask. Mantenha o modo atual como padrão. Escreva testes em que o resultado mude entre os dois modos.
-2. **Ferramenta de exportação de ticks.** Crie um console pequeno (`tools/` ou `src/GoldEngine.Tools.TickExport`) que use apenas o adaptador read-only e o `HistoricalTickCsv` para baixar um intervalo e salvar o arquivo. Ele deve imprimir a contagem e o primeiro e o último horário. Sem credenciais: o terminal já está logado.
-3. **Relatório de qualidade dos ticks.** A partir de um CSV, liste buracos maiores que um limite configurável, spreads anormais e ticks com o mesmo milissegundo. Só relatar, nunca corrigir dados.
-4. Atualize `docs/INTEGRATION_STATUS.md` e o README com o que de fato funciona.
+1. **Saídas por tick — PR #40 aberto.** O modo opcional de stop/alvo por tick já está no PR #40 (CI verde), mas ele está em conflito com o `main`, porque o lifecycle mudou nos PRs #41 e #42. Faça rebase no `main`, rode tudo de novo, revise e peça autorização para o merge. Não reescreva do zero.
+2. ~~**Ferramenta de exportação de ticks.**~~ Feito no PR #41.
+3. **Timeout de conexão do MT5.** `Mt5PythonProcessTransport.ConnectAsync` pode esperar para sempre se o pacote MetaTrader5 estiver instalado sem terminal aberto. Adicione um timeout configurável, com teste primeiro.
+4. **Relatório de qualidade dos ticks.** A partir de um CSV, liste buracos maiores que um limite configurável, spreads anormais e ticks com o mesmo milissegundo. Só relatar, nunca corrigir dados.
+5. **Martingale e grade de volume (só se for conectado).** `StopReversalSimulator` propõe `volume * multiplicador` sem conhecer o `InstrumentSpecification`. Ele continua isolado; se algum dia for ligado ao `SimulationExecutor`, use `FloorToVolumeStep`, senão o executor rejeita o volume.
+6. Atualize `docs/INTEGRATION_STATUS.md` e o README (seção Roadmap) com o que de fato funciona.
 
 ## Bloco B — depende do terminal MT5 do Henrique (Windows, conta demo Hantec)
 Não é possível fazer no ambiente de nuvem. Prepare e explique o passo a passo:
 1. Instalar Python 3.10+ e `pip install MetaTrader5` na máquina com o MT5 logado na demo.
 2. Rodar a exportação (Bloco A.2) para o símbolo exato do Market Watch (por exemplo `XAUUSDm`) num intervalo curto, como 1 dia.
-3. Conferir os metadados retornados (tamanho do contrato, tick size/value, volumes, stops level, moeda da conta) e a cobertura dos ticks. Anotar em `docs/` **sem** dados da conta.
+3. Conferir os metadados retornados (tamanho do contrato, tick size/value, **tick value de perda**, volume mínimo/passo/máximo, stops level, moeda da conta) e a cobertura dos ticks. Confirmar se o volume mínimo é múltiplo do passo e se `TickValueLoss` difere de `TickValue`. Anotar em `docs/` **sem** dados da conta.
 4. Rodar um backtest de fumaça com uma estratégia de teste explícita, que não seja Fimathe, só para validar o encanamento.
 
 ## Bloco C — depende das regras originais da estratégia
