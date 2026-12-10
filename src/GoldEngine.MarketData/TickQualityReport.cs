@@ -37,6 +37,7 @@ public sealed record TickQualityReport(
     IReadOnlyList<TickGap> Gaps,
     long WideSpreadCount,
     IReadOnlyList<QuoteTick> WideSpreads,
+    /// <summary>Ticks whose timestamp equals the previous tick's (n ticks at one time count n - 1).</summary>
     long SameMillisecondTickCount,
     IReadOnlyList<DateTimeOffset> SameMillisecondTimes)
 {

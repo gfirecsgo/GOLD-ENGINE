@@ -23,7 +23,8 @@ public sealed record BacktestRunOptions(
     decimal SlippageTicks,
     decimal CommissionPerLot,
     bool TickExits,
-    string? TradesOutputPath);
+    string? TradesOutputPath,
+    bool Overwrite = false);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -34,14 +35,16 @@ public static class BacktestArguments
         Usage:
           GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
-                 [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl>]
+                 [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
           run      Builds Bid candles from the tick file (default M5), quotes each candle with the
                    last tick before its close, and simulates one position at a time with explicit
                    Bid/Ask, slippage and commission. Prints accounting; --trades-out saves closed
-                   trades as JSON Lines. --tick-exits checks stop/target on every tick.
+                   trades as JSON Lines (an existing file is kept unless --overwrite).
+                   --tick-exits checks stop/target on every tick. Entries are labelled with
+                   the candle open time but fill at the last tick before the candle close.
                    Strategies: none (never trades) and plumbing-test (enters whenever flat,
                    alternating buy/sell, stop and target in ticks; a pipeline check only, not a
                    trading strategy). Fimathe and Costurada are not available.
@@ -61,7 +64,7 @@ public static class BacktestArguments
         "--slippage-ticks", "--commission-per-lot", "--trades-out"
     };
 
-    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits" };
+    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite" };
 
     private static readonly HashSet<string> QualityValues = new(StringComparer.Ordinal)
     {
@@ -110,10 +113,22 @@ public static class BacktestArguments
         if (error is not null)
             return error;
 
+        var tradesOut = values.GetValueOrDefault("--trades-out");
+        if (tradesOut is not null)
+        {
+            error = ValidateOutput(tradesOut, "--trades-out", values["--ticks"], values["--spec"]);
+            if (error is not null)
+                return error;
+        }
+        else if (flags.Contains("--overwrite"))
+        {
+            return "--overwrite applies only with --trades-out.";
+        }
+
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), values.GetValueOrDefault("--trades-out"));
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"));
         return null;
     }
 
@@ -173,6 +188,21 @@ public static class BacktestArguments
         }
 
         return null;
+    }
+
+    private static string? ValidateOutput(string output, string name, params string[] inputs)
+    {
+        try
+        {
+            var full = Path.GetFullPath(output);
+            return inputs.Any(input => string.Equals(Path.GetFullPath(input), full, StringComparison.OrdinalIgnoreCase))
+                ? $"{name} must not be one of the input files."
+                : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return $"{name} is not a valid file path.";
+        }
     }
 
     private static string? Require(Dictionary<string, string> values, params string[] names)

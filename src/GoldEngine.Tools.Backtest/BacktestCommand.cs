@@ -36,6 +36,7 @@ public static class BacktestCommand
         var rest = args.Skip(1).ToArray();
         string? parseError;
         Func<Task>? work = null;
+        var failureLabel = "Backtest failed";
         switch (args.FirstOrDefault())
         {
             case "run":
@@ -47,6 +48,7 @@ public static class BacktestCommand
                 parseError = BacktestArguments.TryParseQuality(rest, out var qualityOptions);
                 if (qualityOptions is not null)
                     work = () => RunQualityAsync(qualityOptions, output, cancellationToken);
+                failureLabel = "Tick quality failed";
                 break;
             default:
                 parseError = "The first argument must be run or quality.";
@@ -73,7 +75,7 @@ public static class BacktestCommand
         catch (Exception exception)
         {
             // A command-line tool reports every failure as a message and exit code 1, never a stack trace.
-            await error.WriteLineAsync($"Backtest failed: {exception.Message}").ConfigureAwait(false);
+            await error.WriteLineAsync($"{failureLabel}: {exception.Message}").ConfigureAwait(false);
             return ExitFailure;
         }
     }
@@ -95,6 +97,10 @@ public static class BacktestCommand
         TextWriter output,
         CancellationToken cancellationToken)
     {
+        // Refuse before running if an earlier result would be replaced.
+        if (options.TradesOutputPath is { } existing && File.Exists(existing) && !options.Overwrite)
+            throw new IOException($"Output file already exists: {Path.GetFullPath(existing)}. Use --overwrite to replace it.");
+
         var specification = await InstrumentSpecificationJson.ReadFileAsync(options.SpecPath, cancellationToken)
             .ConfigureAwait(false);
         var symbol = specification.Symbol;
@@ -139,6 +145,9 @@ public static class BacktestCommand
             _ => SessionLabel,
             options.TickExits ? quotes.GetCandleTicksAsync : null,
             cancellationToken).ConfigureAwait(false);
+
+        if (result.CandlesProcessed == 0)
+            throw new InvalidDataException("The tick file produced no candles; check that it has ticks for this symbol.");
 
         if (options.TradesOutputPath is { } tradesPath)
             JsonlTradeStore.WriteAll(tradesPath, result.ClosedTrades);
