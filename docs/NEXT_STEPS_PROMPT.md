@@ -31,11 +31,13 @@ Você vai continuar o projeto **GOLD-ENGINE** em https://github.com/gfirecsgo/GO
 - Regra única de volume (PR #42): `InstrumentSpecification.IsTradableVolume` / `FloorToVolumeStep` (`min + k * step`, até o máximo), usada por `PositionSizer`, `SimulationExecutor` e `HistoricalTradeLifecycle`.
 - PnL realizado com o mesmo tick value de perda do dimensionamento (PR #42): ganho usa `TickValue`; perda, spread e slippage usam `LossTickValue`.
 
-Situação em 2026-12-10: `main` em `3eaf821`, CI verde com 488 testes .NET; 7 testes Python passando localmente.
+- Saídas de stop/alvo por tick (PR #40): modo opcional do `HistoricalTradeLifecycle`, sem olhar o futuro; o modo padrão continua uma cotação por candle.
+
+Situação em 2026-12-10, com os PRs #40 e #43 mergeados: 501 testes .NET e 7 testes Python passando localmente.
 
 ## Bloco A — pode ser feito só com o repositório
 Faça nesta ordem e pare ao fim do bloco:
-1. **Saídas por tick — PR #40 aberto.** O modo opcional de stop/alvo por tick já está no PR #40 (CI verde), mas ele está em conflito com o `main`, porque o lifecycle mudou nos PRs #41 e #42. Faça rebase no `main`, rode tudo de novo, revise e peça autorização para o merge. Não reescreva do zero.
+1. ~~**Saídas por tick.**~~ Feito no PR #40.
 2. ~~**Ferramenta de exportação de ticks.**~~ Feito no PR #41.
 3. **Timeout de conexão do MT5.** `Mt5PythonProcessTransport.ConnectAsync` pode esperar para sempre se o pacote MetaTrader5 estiver instalado sem terminal aberto. Adicione um timeout configurável, com teste primeiro.
 4. **Relatório de qualidade dos ticks.** A partir de um CSV, liste buracos maiores que um limite configurável, spreads anormais e ticks com o mesmo milissegundo. Só relatar, nunca corrigir dados.
