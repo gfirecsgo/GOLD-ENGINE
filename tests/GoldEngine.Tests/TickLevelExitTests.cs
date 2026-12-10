@@ -156,6 +156,86 @@ public sealed class TickLevelExitTests
                 : secondCandleTicks)));
     }
 
+    [Fact]
+    public async Task ProviderAssignsATickExactlyAtTheCloseToTheNextCandle()
+    {
+        await using var provider = new TickQuoteProvider(Stream(
+            Tick(99.99m, 100.01m, T0.AddSeconds(30)),
+            Tick(99.50m, 99.52m, T0.AddMinutes(1))), "TEST.SYM", M1, M1);
+
+        await provider.GetQuoteAsync(Candle(time: T0), CancellationToken.None);
+        var first = await provider.GetCandleTicksAsync(T0, CancellationToken.None);
+        await provider.GetQuoteAsync(Candle(time: T0.AddMinutes(1)), CancellationToken.None);
+        var second = await provider.GetCandleTicksAsync(T0.AddMinutes(1), CancellationToken.None);
+
+        Assert.Equal(new[] { T0.AddSeconds(30) }, first.Select(t => t.Time));
+        Assert.Equal(new[] { T0.AddMinutes(1) }, second.Select(t => t.Time));
+    }
+
+    [Fact]
+    public async Task ReEntryAfterATickExitInTheSameCandleIsNeverTimestampedBeforeThatExit()
+    {
+        var ticks = new[]
+        {
+            Tick(99.99m, 100.01m, T0.AddSeconds(30)),
+            Tick(98.90m, 98.92m, T0.AddSeconds(70)),    // stop hit at 10:01:10
+            Tick(99.99m, 100.01m, T0.AddSeconds(110))   // snapshot of the same candle
+        };
+        await using var provider = new TickQuoteProvider(Stream(ticks), "TEST.SYM", M1, M1);
+
+        var result = await new HistoricalTradeLifecycle().RunAsync(
+            Stream(Candle(time: T0), Candle(time: T0.AddMinutes(1))),
+            Spec(),
+            new HistoricalBacktestOptions(0m, 0m),
+            (candle, spec, _) => ValueTask.FromResult(new HistoricalBacktestEvent(
+                spec.Symbol, candle.Time, DecisionStatus.Approved, "TEST_APPROVED",
+                Intent(entry: 100m, stop: 99m) with { CreatedAt = candle.Time })),
+            provider.GetQuoteAsync,
+            _ => "TEST_SESSION",
+            provider.GetCandleTicksAsync);
+
+        var exited = Assert.Single(result.ClosedTrades);
+        Assert.Equal(T0.AddSeconds(70), exited.ExitTime);
+        Assert.NotNull(result.OpenPosition);
+        Assert.True(result.OpenPosition.OpenedAt >= exited.ExitTime,
+            $"Re-entry at {result.OpenPosition.OpenedAt:O} precedes the exit at {exited.ExitTime:O}.");
+    }
+
+    [Fact]
+    public async Task CandleWithoutNewTicksStillChecksTheSnapshotLikeTheDefaultMode()
+    {
+        var result = await new HistoricalTradeLifecycle().RunAsync(
+            Stream(Candle(time: T0), Candle(time: T0.AddMinutes(1))),
+            Spec(),
+            new HistoricalBacktestOptions(0m, 0m),
+            EnterOnFirstCandle(Intent(entry: 100m, stop: 99m)),
+            (candle, _) => ValueTask.FromResult<HistoricalQuote?>(candle.Time == T0
+                ? new HistoricalQuote("TEST.SYM", 99.99m, 100.01m, candle.Time)
+                : new HistoricalQuote("TEST.SYM", 98.90m, 98.92m, candle.Time)),
+            _ => "TEST_SESSION",
+            (_, _) => ValueTask.FromResult<IReadOnlyList<QuoteTick>>(Array.Empty<QuoteTick>()));
+
+        var trade = Assert.Single(result.ClosedTrades);
+        Assert.Equal("StopLoss", trade.ExitReason);
+        Assert.Equal(T0.AddMinutes(1), trade.ExitTime);
+    }
+
+    [Fact]
+    public async Task ExitTicksGoingBackInTimeAcrossCandlesFailClosed()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => new HistoricalTradeLifecycle().RunAsync(
+            Stream(Candle(time: T0), Candle(time: T0.AddMinutes(1))),
+            Spec(),
+            new HistoricalBacktestOptions(0m, 0m),
+            EnterOnFirstCandle(Intent(entry: 100m, stop: 99m)),
+            (candle, _) => ValueTask.FromResult<HistoricalQuote?>(
+                new HistoricalQuote("TEST.SYM", 99.99m, 100.01m, candle.Time)),
+            _ => "TEST_SESSION",
+            (time, _) => ValueTask.FromResult<IReadOnlyList<QuoteTick>>(time == T0
+                ? new[] { Tick(99.99m, 100.01m, T0.AddSeconds(50)) }
+                : new[] { Tick(99.99m, 100.01m, T0.AddSeconds(40)) })));
+    }
+
     private static async Task<HistoricalBacktestResult> RunAsync(
         QuoteTick[] ticks, TradeIntent intent, bool tickExits)
     {
