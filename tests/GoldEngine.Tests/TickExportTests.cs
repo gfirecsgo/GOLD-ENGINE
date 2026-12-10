@@ -363,6 +363,57 @@ public sealed class TickExportTests : IDisposable
         Assert.Contains("Tick export failed:", error.ToString());
     }
 
+    [Fact]
+    public void SpecOutIsOptionalAndParsed()
+    {
+        Assert.True(TickExportArguments.TryParse(ValidArgs, out var none, out _));
+        Assert.Null(none!.SpecOutputPath);
+
+        Assert.True(TickExportArguments.TryParse([.. ValidArgs, "--spec-out", "spec.json"], out var options, out var error), error);
+        Assert.Equal("spec.json", options!.SpecOutputPath);
+    }
+
+    [Fact]
+    public async Task CommandSavesTheTerminalSpecificationWhenAsked()
+    {
+        var path = Path.Combine(_directory, "ok.csv");
+        var specPath = Path.Combine(_directory, "spec.json");
+        var spec = new InstrumentSpecification("XAUUSDm", 100m, 0.01m, 1m, 0.01m, 0.01m, AccountCurrency: "USD", TickValueLoss: 0.99m);
+
+        var code = await TickExportCommand.RunAsync(
+            [.. Args(path), "--spec-out", specPath],
+            _ => new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)]) { Spec = spec },
+            new StringWriter(), new StringWriter(), CancellationToken.None);
+
+        Assert.Equal(0, code);
+        Assert.Equal(spec, await InstrumentSpecificationJson.ReadFileAsync(specPath));
+    }
+
+    [Fact]
+    public async Task NoSpecFileIsWrittenWhenThereAreNoTicksOrItAlreadyExists()
+    {
+        var spec = new InstrumentSpecification("XAUUSDm", 100m, 0.01m, 1m, 0.01m, 0.01m, AccountCurrency: "USD");
+        var emptySpec = Path.Combine(_directory, "empty.json");
+
+        var noTicks = await TickExportCommand.RunAsync(
+            [.. Args(Path.Combine(_directory, "none.csv")), "--spec-out", emptySpec],
+            _ => new FakeAdapter([]) { Spec = spec },
+            new StringWriter(), new StringWriter(), CancellationToken.None);
+
+        var existing = Path.Combine(_directory, "existing.json");
+        await File.WriteAllTextAsync(existing, "keep");
+        var blocked = await TickExportCommand.RunAsync(
+            [.. Args(Path.Combine(_directory, "blocked.csv")), "--spec-out", existing],
+            _ => new FakeAdapter([new QuoteTick("XAUUSDm", 1m, 1.01m, T0)]) { Spec = spec },
+            new StringWriter(), new StringWriter(), CancellationToken.None);
+
+        Assert.Equal(3, noTicks);
+        Assert.False(File.Exists(emptySpec));
+        Assert.Equal(1, blocked);
+        Assert.Equal("keep", await File.ReadAllTextAsync(existing));
+        Assert.False(File.Exists(Path.Combine(_directory, "blocked.csv")));
+    }
+
     private static string[] Args(string path) =>
         ["--symbol", "XAUUSDm", "--from", "2026-01-05T00:00:00Z", "--to", "2026-01-06T00:00:00Z", "--out", path];
 
@@ -385,8 +436,11 @@ public sealed class TickExportTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public InstrumentSpecification? Spec { get; init; }
+
         public Task<InstrumentSpecification> GetInstrumentSpecificationAsync(
-            string symbol, CancellationToken cancellationToken) => throw new NotSupportedException();
+            string symbol, CancellationToken cancellationToken) =>
+            Spec is null ? throw new NotSupportedException() : Task.FromResult(Spec);
 
         public IAsyncEnumerable<Candle> SubscribeCandlesAsync(
             string symbol, string timeframe, CancellationToken cancellationToken) => throw new NotSupportedException();
