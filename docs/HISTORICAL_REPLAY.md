@@ -107,4 +107,20 @@ The `GoldEngine.Backtesting` project composes the historical runner with `Simula
 - The lifecycle does not size positions, approve strategy signals, activate Martingale/reversal, or bypass the caller's risk gate. An Approved event is treated as an already-authorized simulation intent, not as proof of strategy quality.
 - The lifecycle is simulation-only. It has no MT5 transaction interface and cannot submit live orders.
 
-This quote-snapshot lifecycle is deliberately different from OHLC stop/target evaluation. It avoids fabricating intrabar order but only observes the timestamps for which explicit Bid/Ask quotes are supplied. For tick-accurate research, supply a tick/quote series at the required granularity.
+This quote-snapshot lifecycle is deliberately different from OHLC stop/target evaluation. It avoids fabricating intrabar order but only observes the timestamps for which explicit Bid/Ask quotes are supplied. For tick-accurate research, use tick-exit mode below.
+
+## Tick-exit mode (optional)
+
+`HistoricalTradeLifecycle.RunAsync` has an overload with an extra `exitTicksProvider` callback. With `TickQuoteProvider`, pass `provider.GetCandleTicksAsync`:
+
+```csharp
+await lifecycle.RunAsync(candles, spec, options, strategy,
+    provider.GetQuoteAsync, sessionResolver, provider.GetCandleTicksAsync);
+```
+
+- For each candle, before the strategy decision is applied, the open position is checked on every recorded tick of that candle, in source order: the ticks after the previous requested candle's close (including any skipped candles) and before this candle's close. These are the same ticks the candle's quote snapshot was built from, so no later tick is ever seen.
+- The first tick that reaches the stop or target closes the position at that tick: long at Bid, short at Ask, with slippage and commission as configured, and with the tick's own time as exit time. If no tick touched a level, the candle snapshot is still checked, so tick-exit mode never misses an exit that the default mode would take.
+- A position opened on a candle is only checked from the next candle's ticks on; ticks before its entry snapshot never close it.
+- Exit ticks must match the symbol, have positive Bid/Ask with Ask >= Bid and never go back in time across the run; otherwise the run fails closed. `GetCandleTicksAsync` only answers for the candle quoted last.
+- The lifecycle cannot check that a custom `exitTicksProvider` returns only ticks up to the candle's snapshot; the no-look-ahead guarantee holds for `TickQuoteProvider.GetCandleTicksAsync`.
+- Entries still happen at the candle snapshot, labelled with the candle time, as in the default mode. After a tick exit in the same candle, a re-entry is labelled with that exit time instead, so trades never overlap in time. Results of the two modes can differ: a level touched between snapshots closes only in tick-exit mode, and when both levels are touched within one candle tick-exit mode takes the first one in time.
