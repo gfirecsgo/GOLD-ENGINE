@@ -16,6 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mt5_demo_trade_worker as worker  # noqa: E402
 
 MAGIC = 7_310_001
+SERVER_DAY = 1_767_571_200  # 2026-01-05 00:00 in broker server time
+SERVER_NOW = SERVER_DAY + 10 * 3600
 
 
 class FakeMt5:
@@ -32,9 +34,15 @@ class FakeMt5:
     ORDER_FILLING_IOC = 1
     ORDER_FILLING_RETURN = 2
     TRADE_RETCODE_DONE = 10009
+    TRADE_RETCODE_DONE_PARTIAL = 10010
+    DEAL_ENTRY_IN = 0
     DEAL_ENTRY_OUT = 1
+    DEAL_ENTRY_INOUT = 2
+    DEAL_ENTRY_OUT_BY = 3
 
-    def __init__(self, mode=0, check_retcode=0, send_retcode=10009, positions=(), deals=()):
+    def __init__(self, mode=0, check_retcode=0, send_retcode=10009, positions=(), deals=(), server_time=SERVER_NOW):
+        self.server_time = server_time
+        self.deal_window = None
         self.mode = mode
         self.check_retcode = check_retcode
         self.send_retcode = send_retcode
@@ -53,7 +61,7 @@ class FakeMt5:
         return SimpleNamespace(name=symbol, filling_mode=2)
 
     def symbol_info_tick(self, symbol):
-        return SimpleNamespace(bid=100.00, ask=100.02)
+        return SimpleNamespace(bid=100.00, ask=100.02, time=self.server_time)
 
     def last_error(self):
         return (-1, "fake")
@@ -64,24 +72,30 @@ class FakeMt5:
 
     def order_send(self, request):
         self.sent.append(request)
+        volume = request["volume"] / 2 if self.send_retcode == self.TRADE_RETCODE_DONE_PARTIAL else request["volume"]
         return SimpleNamespace(retcode=self.send_retcode, deal=11, order=22,
-                               price=request["price"], volume=request["volume"], comment="done")
+                               price=request["price"], volume=volume, comment="done")
 
     def positions_get(self, symbol=None):
+        if self.positions is None:
+            return None
         return [p for p in self.positions if symbol is None or p.symbol == symbol]
 
     def history_deals_get(self, date_from, date_to):
-        return self.deals
+        self.deal_window = (int(date_from.timestamp()), int(date_to.timestamp()))
+        if self.deals is None:
+            return None
+        return [d for d in self.deals if self.deal_window[0] <= d.time < self.deal_window[1]]
 
 
-def position(ticket, magic=MAGIC, side=0, volume=0.01, profit=-1.5):
+def position(ticket, magic=MAGIC, side=0, volume=0.01, profit=-1.5, swap=0.0):
     return SimpleNamespace(ticket=ticket, magic=magic, symbol="TEST.SYM", type=side, volume=volume,
-                           price_open=100.0, sl=99.0, tp=101.0, profit=profit)
+                           price_open=100.0, sl=99.0, tp=101.0, profit=profit, swap=swap)
 
 
-def deal(profit, magic=MAGIC, entry=1, commission=0.0, swap=0.0):
+def deal(profit, magic=MAGIC, entry=1, commission=0.0, swap=0.0, fee=0.0, time=None):
     return SimpleNamespace(magic=magic, entry=entry, profit=profit, commission=commission, swap=swap,
-                           symbol="TEST.SYM")
+                           fee=fee, symbol="TEST.SYM", time=SERVER_DAY + 3600 if time is None else time)
 
 
 def capture(fake, call):
@@ -194,6 +208,67 @@ class PositionTests(unittest.TestCase):
                        deals=[deal(-3.0, commission=-0.5), deal(4.0), deal(-100.0, magic=999), deal(9.0, entry=0)])
         messages = capture(fake, lambda: worker.risk_state("TEST.SYM", MAGIC))
         self.assertEqual({"type": "risk_state", "realizedToday": 0.5, "floating": -2.0, "openPositions": 1},
+                         messages[-1])
+
+
+class ReviewFixTests(unittest.TestCase):
+    def test_every_op_requires_a_positive_magic_so_manual_trades_are_never_touched(self):
+        fake = FakeMt5(positions=[position(5, magic=0)])
+        worker.mt5 = fake
+        for call in (lambda: worker.close_position(5, 0, 10), lambda: worker.positions("TEST.SYM", 0),
+                     lambda: worker.risk_state("TEST.SYM", 0)):
+            with self.assertRaises(RuntimeError):
+                call()
+        self.assertEqual([], fake.sent)
+
+    def test_partial_fill_is_reported_as_executed_with_the_filled_volume(self):
+        fake = FakeMt5(send_retcode=FakeMt5.TRADE_RETCODE_DONE_PARTIAL)
+        messages = capture(fake, lambda: worker.send_market(open_request(volume=0.02)))
+        self.assertEqual("order_result", messages[-1]["type"])
+        self.assertEqual(10010, messages[-1]["retcode"])
+        self.assertEqual(0.01, messages[-1]["volume"])
+        self.assertTrue(messages[-1]["partial"])
+
+    def test_non_finite_numbers_are_refused(self):
+        for bad in (open_request(sl=float("nan")), open_request(volume=float("inf")), open_request(tp=float("nan")),
+                    open_request(tp=-1.0)):
+            fake = FakeMt5()
+            worker.mt5 = fake
+            with self.assertRaises(RuntimeError):
+                worker.send_market(bad)
+            self.assertEqual([], fake.sent)
+
+    def test_account_switching_to_real_just_before_sending_is_refused(self):
+        fake = FakeMt5()
+        original = fake.symbol_info_tick
+
+        def flip(symbol):
+            fake.mode = FakeMt5.ACCOUNT_TRADE_MODE_REAL
+            return original(symbol)
+
+        fake.symbol_info_tick = flip
+        worker.mt5 = fake
+        with self.assertRaises(RuntimeError):
+            worker.send_market(open_request())
+        self.assertEqual([], fake.checked)
+        self.assertEqual([], fake.sent)
+
+    def test_risk_state_fails_closed_when_history_or_positions_are_unavailable(self):
+        for fake in (FakeMt5(deals=None), FakeMt5(positions=None)):
+            worker.mt5 = fake
+            with self.assertRaises(RuntimeError):
+                worker.risk_state("TEST.SYM", MAGIC)
+
+    def test_risk_state_uses_the_broker_server_day_and_counts_every_exit_and_cost(self):
+        fake = FakeMt5(
+            positions=[position(1, profit=-2.0, swap=-0.25)],
+            deals=[deal(-3.0, commission=-0.5, fee=-0.1),
+                   deal(2.0, entry=FakeMt5.DEAL_ENTRY_INOUT),
+                   deal(1.0, entry=FakeMt5.DEAL_ENTRY_OUT_BY),
+                   deal(-100.0, time=SERVER_DAY - 1)])          # yesterday on the server clock
+        messages = capture(fake, lambda: worker.risk_state("TEST.SYM", MAGIC))
+        self.assertEqual((SERVER_DAY, SERVER_DAY + 86_400), fake.deal_window)
+        self.assertEqual({"type": "risk_state", "realizedToday": -0.6, "floating": -2.25, "openPositions": 1},
                          messages[-1])
 
 
