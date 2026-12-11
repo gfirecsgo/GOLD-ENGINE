@@ -24,7 +24,9 @@ public sealed record DemoMarketOrder(
     int DeviationPoints,
     string Comment);
 
-public sealed record DemoOrderResult(int Retcode, long Deal, long Order, decimal Price, decimal Volume, string Comment);
+/// <summary>An executed deal. <paramref name="Partial"/> means only <paramref name="Volume"/> was filled.</summary>
+public sealed record DemoOrderResult(
+    int Retcode, long Deal, long Order, decimal Price, decimal Volume, string Comment, bool Partial = false);
 
 /// <summary>
 /// Order boundary to the MT5 terminal, demo accounts only. Implementations must

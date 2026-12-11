@@ -70,7 +70,13 @@ public static class DemoTradeCommand
                 await CloseAllAsync(transport, options, output, cancellationToken).ConfigureAwait(false);
             return 0;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException)
+        catch (OperationCanceledException)
+        {
+            await error.WriteLineAsync("Demo trade cancelled. If an order or close was in flight, check the MT5 terminal.")
+                .ConfigureAwait(false);
+            return 1;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             await error.WriteLineAsync($"Demo trade failed: {exception.Message}").ConfigureAwait(false);
             return 1;

@@ -30,8 +30,12 @@ public sealed record DemoOrderLimits(
     int DeviationPoints,
     long MagicNumber)
 {
+    public const int MaxDeviationPoints = 1000;
+
+    /// <remarks>The open-position and daily-loss limits apply per symbol and magic number, not to the whole account.</remarks>
     public bool IsValid =>
-        MaxVolume > 0m && MaxOpenPositions >= 1 && MaxDailyLoss > 0m && DeviationPoints >= 0 && MagicNumber > 0;
+        MaxVolume > 0m && MaxOpenPositions >= 1 && MaxDailyLoss > 0m &&
+        DeviationPoints is >= 0 and <= MaxDeviationPoints && MagicNumber > 0;
 }
 
 /// <summary>
@@ -105,8 +109,11 @@ public static class DemoOrderGuard
             return "The open positions limit is reached.";
 
         // Worst case for today: closed result, open losses (open profit gives no extra room)
-        // and this trade stopped out at its requested stop.
-        var stopLoss = Math.Abs(intent.EntryPrice - intent.StopPrice) / spec.TickSize * spec.LossTickValue * intent.Volume;
+        // and this trade stopped out at its requested stop after filling the full allowed
+        // slippage away from the intent's entry. The live spread is not known here.
+        var point = spec.Point is { } p && p > 0m ? p : spec.TickSize;
+        var distance = Math.Abs(intent.EntryPrice - intent.StopPrice) + limits.DeviationPoints * point;
+        var stopLoss = distance / spec.TickSize * spec.LossTickValue * intent.Volume;
         var worstCase = risk.RealizedToday + Math.Min(risk.Floating, 0m) - stopLoss;
         return worstCase < -limits.MaxDailyLoss
             ? "This order could take today's result past the daily loss limit."

@@ -5,7 +5,12 @@ using GoldEngine.Core;
 
 namespace GoldEngine.LiveExecution;
 
-public sealed record DemoExecutionOutcome(bool Sent, string? RejectionReason, DemoOrderResult? Result);
+/// <summary>
+/// The decision for one intent. <paramref name="JournalWarning"/> is set when the order was
+/// sent but could not be written to the journal.
+/// </summary>
+public sealed record DemoExecutionOutcome(
+    bool Sent, string? RejectionReason, DemoOrderResult? Result, string? JournalWarning = null);
 
 /// <summary>Append-only JSON Lines record of every order decision, sent or not.</summary>
 public sealed class DemoOrderJournal(string path)
@@ -43,7 +48,8 @@ public sealed record DemoJournalEntry(
     string? Reason = null,
     long? Deal = null,
     long? Order = null,
-    decimal? Price = null);
+    decimal? Price = null,
+    bool? Partial = null);
 
 /// <summary>
 /// Sends a strategy's <see cref="TradeIntent"/> to the demo account after
@@ -57,6 +63,7 @@ public sealed class DemoOrderExecutor
     private readonly Func<bool> _killSwitchActive;
     private readonly DemoOrderJournal _journal;
     private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public DemoOrderExecutor(
         IDemoTradeTransport transport,
@@ -79,6 +86,10 @@ public sealed class DemoOrderExecutor
         _time = time ?? TimeProvider.System;
     }
 
+    /// <summary>
+    /// Checks and sends one intent. Intents are handled one at a time, so two concurrent
+    /// calls can never both pass the open-position or daily-loss check.
+    /// </summary>
     public async Task<DemoExecutionOutcome> ExecuteAsync(
         TradeIntent intent,
         InstrumentSpecification specification,
@@ -87,6 +98,22 @@ public sealed class DemoOrderExecutor
         ArgumentNullException.ThrowIfNull(intent);
         ArgumentNullException.ThrowIfNull(specification);
 
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await ExecuteOneAsync(intent, specification, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<DemoExecutionOutcome> ExecuteOneAsync(
+        TradeIntent intent,
+        InstrumentSpecification specification,
+        CancellationToken cancellationToken)
+    {
         var account = await _transport.GetAccountAsync(cancellationToken).ConfigureAwait(false);
         var risk = await _transport.GetRiskStateAsync(specification.Symbol, _limits.MagicNumber, cancellationToken)
             .ConfigureAwait(false);
@@ -107,43 +134,93 @@ public sealed class DemoOrderExecutor
         {
             result = await _transport.SendMarketAsync(order, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            await _journal.AppendAsync(entry with { Outcome = "failed", Reason = exception.Message }, CancellationToken.None)
+            await TryAppendAsync(entry with { Outcome = OutcomeOf(exception), Reason = exception.Message })
                 .ConfigureAwait(false);
             throw;
         }
 
-        await _journal.AppendAsync(entry with
+        var warning = await TryAppendAsync(entry with
         {
-            Outcome = "sent", Deal = result.Deal, Order = result.Order, Price = result.Price, Volume = result.Volume
-        }, cancellationToken).ConfigureAwait(false);
-        return new DemoExecutionOutcome(true, null, result);
+            Outcome = "sent", Deal = result.Deal, Order = result.Order, Price = result.Price, Volume = result.Volume,
+            Partial = result.Partial ? true : null
+        }).ConfigureAwait(false);
+        return new DemoExecutionOutcome(true, null, result, warning);
     }
 
     /// <summary>
     /// Closes every open position with this engine's magic number on the symbol. It runs
     /// even with the kill switch on (closing only reduces risk), but only on a demo account.
+    /// Every position is tried; failures are journaled and reported together at the end.
     /// </summary>
     public async Task<IReadOnlyList<DemoOrderResult>> CloseAllAsync(string symbol, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        var account = await _transport.GetAccountAsync(cancellationToken).ConfigureAwait(false);
-        if (account.Mode != AccountMode.Demo)
-            throw new InvalidOperationException($"Orders are allowed only on a demo account; this is a {account.Mode} account.");
-
-        var positions = await _transport.GetPositionsAsync(symbol, _limits.MagicNumber, cancellationToken).ConfigureAwait(false);
-        var results = new List<DemoOrderResult>();
-        foreach (var position in positions)
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var result = await _transport.ClosePositionAsync(
-                position.Ticket, _limits.MagicNumber, _limits.DeviationPoints, cancellationToken).ConfigureAwait(false);
-            results.Add(result);
-            await _journal.AppendAsync(new DemoJournalEntry(_time.GetUtcNow(), "close", "sent", position.Symbol,
-                position.Side, result.Volume, Ticket: position.Ticket, Deal: result.Deal, Order: result.Order,
-                Price: result.Price), cancellationToken).ConfigureAwait(false);
-        }
+            var account = await _transport.GetAccountAsync(cancellationToken).ConfigureAwait(false);
+            if (account.Mode != AccountMode.Demo)
+                throw new InvalidOperationException($"Orders are allowed only on a demo account; this is a {account.Mode} account.");
 
-        return results;
+            var positions = await _transport.GetPositionsAsync(symbol, _limits.MagicNumber, cancellationToken)
+                .ConfigureAwait(false);
+            var results = new List<DemoOrderResult>();
+            var failures = new List<string>();
+            foreach (var position in positions)
+            {
+                var entry = new DemoJournalEntry(_time.GetUtcNow(), "close", "sent", position.Symbol, position.Side,
+                    position.Volume, Ticket: position.Ticket);
+                try
+                {
+                    var result = await _transport.ClosePositionAsync(
+                        position.Ticket, _limits.MagicNumber, _limits.DeviationPoints, cancellationToken).ConfigureAwait(false);
+                    results.Add(result);
+                    await TryAppendAsync(entry with
+                    {
+                        Volume = result.Volume, Deal = result.Deal, Order = result.Order, Price = result.Price,
+                        Partial = result.Partial ? true : null
+                    }).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+                {
+                    failures.Add($"ticket {position.Ticket}: {exception.Message}");
+                    await TryAppendAsync(entry with { Outcome = OutcomeOf(exception), Reason = exception.Message })
+                        .ConfigureAwait(false);
+                }
+            }
+
+            if (failures.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Could not close {failures.Count} of {positions.Count} positions ({results.Count} closed): " +
+                    string.Join("; ", failures));
+            }
+
+            return results;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // A worker error means MT5 refused the request; anything else means the outcome is not known.
+    private static string OutcomeOf(Exception exception) =>
+        exception is InvalidOperationException ? "failed" : "unknown";
+
+    // After an order reached MT5, a journal problem must never hide it: report it instead.
+    private async Task<string?> TryAppendAsync(DemoJournalEntry entry)
+    {
+        try
+        {
+            await _journal.AppendAsync(entry, CancellationToken.None).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"The journal could not be written: {exception.Message}";
+        }
     }
 }

@@ -167,8 +167,8 @@ public sealed class Mt5DemoTradeProcessTransport : IDemoTradeTransport
         }
         finally
         {
+            // Not disposed: a request still waiting on the lock must see ObjectDisposedException, not a disposed semaphore.
             _lock.Release();
-            _lock.Dispose();
         }
     }
 
@@ -204,26 +204,40 @@ public sealed class Mt5DemoTradeProcessTransport : IDemoTradeTransport
         using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var exchange = WriteAndReadAsync(process, request, stopWaiting.Token);
         var timer = Task.Delay(timeout, stopWaiting.Token);
-        if (await Task.WhenAny(exchange, timer).ConfigureAwait(false) == exchange)
+        var first = await Task.WhenAny(exchange, timer).ConfigureAwait(false);
+        await stopWaiting.CancelAsync().ConfigureAwait(false);
+
+        if (first == exchange && exchange.IsCompletedSuccessfully)
         {
-            await stopWaiting.CancelAsync().ConfigureAwait(false);
-            var document = await exchange.ConfigureAwait(false);
-            try
-            {
-                EnsureResponse(document.RootElement, expectedType);
+            var document = exchange.Result;
+            var root = document.RootElement;
+            var type = root.TryGetProperty("type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String
+                ? typeValue.GetString()
+                : null;
+            if (type == expectedType)
                 return document;
-            }
-            catch
+            var message = root.TryGetProperty("message", out var messageValue) && messageValue.ValueKind == JsonValueKind.String
+                ? messageValue.GetString()
+                : null;
+            document.Dispose();
+            if (type == "error")
             {
-                document.Dispose();
-                throw;
+                // The worker answered this request: it is still in step and stays connected.
+                throw new InvalidOperationException(message ?? "The MT5 demo order worker reported an error.");
             }
+
+            await StopAsync().ConfigureAwait(false);
+            throw new InvalidDataException(
+                $"Expected MT5 demo worker response '{expectedType}', received '{type ?? "nothing"}'; the worker was stopped.");
         }
 
-        await stopWaiting.CancelAsync().ConfigureAwait(false);
+        // Timeout, cancellation, broken pipe or malformed output: the worker may still answer
+        // later, so it is stopped and no later request can read a stale line.
         _ = exchange.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
         await StopAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (first == exchange)
+            await exchange.ConfigureAwait(false);
         throw new TimeoutException(
             $"MT5 did not answer within {timeout.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s; the worker was stopped. {timeoutAdvice}");
     }
@@ -269,22 +283,11 @@ public sealed class Mt5DemoTradeProcessTransport : IDemoTradeTransport
         }
     }
 
-    private static void EnsureResponse(JsonElement root, string expectedType)
-    {
-        var type = String(root, "type");
-        if (type == "error")
-            throw new InvalidOperationException(
-                root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
-                    ? message.GetString()
-                    : "The MT5 demo order worker reported an error.");
-        if (type != expectedType)
-            throw new InvalidDataException($"Expected MT5 demo worker response '{expectedType}', received '{type}'.");
-    }
-
     private static DemoOrderResult Result(JsonElement root) => new(
         Int(root, "retcode"), Long(root, "deal"), Long(root, "order"),
         Decimal(root, "price"), Decimal(root, "volume"),
-        root.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : "");
+        root.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : "",
+        root.TryGetProperty("partial", out var partial) && partial.ValueKind == JsonValueKind.True);
 
     private static TradeSide Side(string value) => value switch
     {
