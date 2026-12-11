@@ -30,5 +30,6 @@
     <ProjectReference Include="../../src/GoldEngine.Dashboard/GoldEngine.Dashboard.csproj" />
     <ProjectReference Include="..\..\src\GoldEngine.Tools.TickExport\GoldEngine.Tools.TickExport.csproj" />
     <ProjectReference Include="../../src/GoldEngine.Tools.Backtest/GoldEngine.Tools.Backtest.csproj" />
+    <ProjectReference Include="../../src/GoldEngine.LiveExecution/GoldEngine.LiveExecution.csproj" />
   </ItemGroup>
 </Project>
