@@ -9,10 +9,10 @@ Você vai continuar o projeto **GOLD-ENGINE** em https://github.com/gfirecsgo/GO
 ## Antes de tudo
 1. Leia `README.md`, `docs/INTEGRATION_STATUS.md`, `docs/MT5_READ_ONLY_ADAPTER.md` e `docs/HISTORICAL_REPLAY.md`.
 2. Confirme no GitHub o estado do `main`, os PRs abertos e o último CI. Não confie neste texto sem conferir.
-3. Rode `dotnet restore GOLD-ENGINE.slnx`, `dotnet build GOLD-ENGINE.slnx -c Release`, `dotnet test GOLD-ENGINE.slnx -c Release` e `python -m unittest discover -s tools/mt5-readonly -p "test_*.py"`. Tudo precisa passar antes de qualquer mudança.
+3. Rode `dotnet restore GOLD-ENGINE.slnx`, `dotnet build GOLD-ENGINE.slnx -c Release`, `dotnet test GOLD-ENGINE.slnx -c Release` e `python -m unittest discover -s tools/mt5-readonly -p "test_*.py"` e `python -m unittest discover -s tools/mt5-demo-trade -p "test_*.py"`. Tudo precisa passar antes de qualquer mudança.
 
 ## Regras fixas (não negociáveis)
-- Nenhum envio, alteração ou cancelamento de ordem real. Nenhuma API de ordens/posições do MT5 (`order_send`, `order_check`, `positions_*`, `orders_*`).
+- Nenhuma ordem em conta real. Desde 2026-12-11 o dono permitiu ordens **só em conta demo**, e só pelo worker `tools/mt5-demo-trade` e por `GoldEngine.LiveExecution` (veja `docs/DEMO_ORDERS.md`). O worker read-only continua sem nenhuma API de ordens/posições. Nenhuma estratégia (nem `plumbing-test`) envia ordens até a Fimathe ser validada.
 - Nenhuma credencial, senha ou segredo no repositório nem em argumentos de linha de comando.
 - `decimal` para preço e dinheiro. Nada de especificação de XAUUSD hard-coded: tudo vem do MT5 ou de fixture de teste `TEST.SYM`.
 - Fimathe continua NoTrade e Costurada continua Pending. **Não invente regras de estratégia.**

@@ -24,6 +24,7 @@ The development work was delivered as a stacked chain from `main`, with a fork a
 - `TickQualityAnalyzer`: a read-only report of tick gaps above a threshold, spreads above a threshold and same-millisecond ticks; data is never changed.
 - `TickCandleAggregator` (Bid OHLC candles from ticks per UTC bucket, tick count as volume) and `InstrumentSpecificationJson` (strict symbol metadata file); `TickExport --spec-out` saves the terminal's metadata in that format.
 - `GoldEngine.Tools.Backtest`, a console that runs the pipeline end to end from a tick CSV and a spec JSON: `quality` prints the tick report, `run` backtests with `none` or `plumbing-test` (a pipeline check, not a trading strategy) and prints accounting (see `docs/BACKTEST_CONSOLE.md`). `HistoricalTradeLifecycle.RunWithPositionAsync` lets a strategy see the open simulated position.
+- Demo-only order path: `tools/mt5-demo-trade` worker, `GoldEngine.LiveExecution` (`DemoOrderGuard`, `DemoOrderExecutor`, process transport, JSONL journal) and `GoldEngine.Tools.DemoTrade` (`status`, `close-all`; no open command). Refuses real and contest accounts in both Python and C#. No strategy is wired (see `docs/DEMO_ORDERS.md`).
 - Optional tick-exit mode: `HistoricalTradeLifecycle` can check stop/target on every tick between candles, in time order, with ticks from `TickQuoteProvider.GetCandleTicksAsync` (long exits at Bid, short at Ask). The default stays one snapshot quote per candle (see `docs/HISTORICAL_REPLAY.md`).
 
 ## Validation
