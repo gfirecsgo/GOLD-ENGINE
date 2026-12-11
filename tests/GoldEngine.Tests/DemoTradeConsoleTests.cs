@@ -63,6 +63,18 @@ public sealed class DemoTradeConsoleTests : IDisposable
         Assert.Empty(transport.Closed);
     }
 
+    [Fact]
+    public async Task CancellationEndsWithExitCodeOne()
+    {
+        var transport = new FakeTransport { ConnectFailure = new OperationCanceledException() };
+
+        var (code, _, error) = await RunAsync(transport,
+            "status", "--worker", "w.py", "--symbol", "TEST.SYM", "--magic", "7310001");
+
+        Assert.Equal(1, code);
+        Assert.Contains("cancelled", error);
+    }
+
     [Theory]
     [InlineData("status", "--symbol", "TEST.SYM", "--magic", "1")]
     [InlineData("status", "--worker", "w.py", "--magic", "1")]
@@ -130,9 +142,12 @@ public sealed class DemoTradeConsoleTests : IDisposable
         public List<long> Closed { get; } = [];
         public bool Connected { get; private set; }
         public bool Disposed { get; private set; }
+        public Exception? ConnectFailure { get; init; }
 
         public Task ConnectAsync(CancellationToken cancellationToken)
         {
+            if (ConnectFailure is not null)
+                throw ConnectFailure;
             Connected = true;
             return Task.CompletedTask;
         }

@@ -63,9 +63,9 @@ public sealed class DemoOrderGuardTests
     [Fact]
     public void DailyLossLimitCountsClosedOpenAndThisTradesStop()
     {
-        // This trade risks 50 ticks * 1.1 * 0.05 lots = 2.75.
-        Assert.Null(Check(Buy(), risk: new DemoRiskState(-40m, -7m, 0)));          // -47 - 2.75 = -49.75
-        Assert.Contains("daily loss", Check(Buy(), risk: new DemoRiskState(-40m, -7.5m, 0))); // -50.25
+        // This trade risks (50 ticks to the stop + 10 points of allowed slippage) * 1.1 * 0.05 lots = 3.30.
+        Assert.Null(Check(Buy(), risk: new DemoRiskState(-40m, -6.5m, 0)));          // -46.5 - 3.3 = -49.8
+        Assert.Contains("daily loss", Check(Buy(), risk: new DemoRiskState(-40m, -7m, 0))); // -50.3
         Assert.Contains("daily loss", Check(Buy(), risk: new DemoRiskState(-50m, 0m, 0)));
         // Open profit does not buy extra room.
         Assert.Contains("daily loss", Check(Buy(), risk: new DemoRiskState(-49m, 30m, 0)));
@@ -85,6 +85,7 @@ public sealed class DemoOrderGuardTests
         Assert.Contains("symbol", Check(Buy() with { Symbol = "OTHER" }));
         Assert.Contains("limits", Check(Buy(), limits: Limits with { MaxDailyLoss = 0m }));
         Assert.Contains("limits", Check(Buy(), limits: Limits with { MagicNumber = 0 }));
+        Assert.Contains("limits", Check(Buy(), limits: Limits with { DeviationPoints = 1001 }));
     }
 
     private static TradeIntent Buy() =>

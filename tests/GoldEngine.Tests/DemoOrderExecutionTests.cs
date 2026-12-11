@@ -108,6 +108,62 @@ public sealed class DemoOrderExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task AJournalFailureAfterASendStillReportsTheSentOrder()
+    {
+        var transport = new FakeTransport();
+        var badJournal = new DemoOrderJournal(Path.Combine(_journal + ".missing-dir", "orders.jsonl"));
+        var executor = new DemoOrderExecutor(transport, Limits, () => false, badJournal);
+
+        var outcome = await executor.ExecuteAsync(Buy(), Spec, CancellationToken.None);
+
+        Assert.True(outcome.Sent);
+        Assert.Equal(11, outcome.Result!.Deal);
+        Assert.NotNull(outcome.JournalWarning);
+        Assert.Single(transport.Sent);
+    }
+
+    [Fact]
+    public async Task ASendWithoutAnAnswerIsJournaledAsUnknown()
+    {
+        var transport = new FakeTransport { SendFailure = new TimeoutException("no answer") };
+        var executor = new DemoOrderExecutor(transport, Limits, () => false, new DemoOrderJournal(_journal));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => executor.ExecuteAsync(Buy(), Spec, CancellationToken.None));
+
+        Assert.Contains("\"outcome\":\"unknown\"", Assert.Single(await File.ReadAllLinesAsync(_journal)));
+    }
+
+    [Fact]
+    public async Task ConcurrentIntentsAreCheckedAndSentOneAtATime()
+    {
+        var transport = new FakeTransport { RiskFollowsSends = true, SendDelay = TimeSpan.FromMilliseconds(100) };
+        var executor = new DemoOrderExecutor(transport, Limits, () => false, new DemoOrderJournal(_journal));
+
+        var outcomes = await Task.WhenAll(
+            executor.ExecuteAsync(Buy(), Spec, CancellationToken.None),
+            executor.ExecuteAsync(Buy(), Spec, CancellationToken.None));
+
+        Assert.Single(transport.Sent);
+        Assert.Single(outcomes, outcome => outcome.Sent);
+    }
+
+    [Fact]
+    public async Task CloseAllTriesEveryPositionAndJournalsFailures()
+    {
+        var transport = new FakeTransport { Positions = [Position(1), Position(2), Position(3)], FailClose = 2 };
+        var executor = new DemoOrderExecutor(transport, Limits, () => false, new DemoOrderJournal(_journal));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            executor.CloseAllAsync("TEST.SYM", CancellationToken.None));
+
+        Assert.Equal([1L, 2L, 3L], transport.CloseAttempts);
+        Assert.Contains("1 of 3", error.Message);
+        var lines = await File.ReadAllLinesAsync(_journal);
+        Assert.Equal(3, lines.Length);
+        Assert.Single(lines, line => line.Contains("\"outcome\":\"failed\""));
+    }
+
+    [Fact]
     public void InvalidLimitsAreRejectedUpFront() =>
         Assert.Throws<ArgumentException>(() => new DemoOrderExecutor(
             new FakeTransport(), Limits with { MaxVolume = 0m }, () => false, new DemoOrderJournal(_journal)));
@@ -124,26 +180,39 @@ public sealed class DemoOrderExecutorTests : IDisposable
         public DemoRiskState Risk { get; init; } = new(0m, 0m, 0);
         public IReadOnlyList<DemoPosition> Positions { get; init; } = [];
         public Exception? SendFailure { get; init; }
+        public bool RiskFollowsSends { get; init; }
+        public TimeSpan SendDelay { get; init; }
+        public long FailClose { get; init; }
         public List<DemoMarketOrder> Sent { get; } = [];
         public List<long> Closed { get; } = [];
+        public List<long> CloseAttempts { get; } = [];
 
         public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<DemoAccountState> GetAccountAsync(CancellationToken cancellationToken) => Task.FromResult(Account);
-        public Task<DemoRiskState> GetRiskStateAsync(string symbol, long magic, CancellationToken cancellationToken) =>
-            Task.FromResult(Risk);
+        public async Task<DemoRiskState> GetRiskStateAsync(string symbol, long magic, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            return RiskFollowsSends ? Risk with { OpenPositions = Sent.Count } : Risk;
+        }
+
         public Task<IReadOnlyList<DemoPosition>> GetPositionsAsync(string symbol, long magic, CancellationToken cancellationToken) =>
             Task.FromResult(Positions);
 
-        public Task<DemoOrderResult> SendMarketAsync(DemoMarketOrder order, CancellationToken cancellationToken)
+        public async Task<DemoOrderResult> SendMarketAsync(DemoMarketOrder order, CancellationToken cancellationToken)
         {
             if (SendFailure is not null)
                 throw SendFailure;
+            if (SendDelay > TimeSpan.Zero)
+                await Task.Delay(SendDelay, cancellationToken);
             Sent.Add(order);
-            return Task.FromResult(new DemoOrderResult(10009, 11, 22, 100.02m, order.Volume, "done"));
+            return new DemoOrderResult(10009, 11, 22, 100.02m, order.Volume, "done");
         }
 
         public Task<DemoOrderResult> ClosePositionAsync(long ticket, long magic, int deviation, CancellationToken cancellationToken)
         {
+            CloseAttempts.Add(ticket);
+            if (ticket == FailClose)
+                throw new InvalidOperationException("close rejected");
             Closed.Add(ticket);
             return Task.FromResult(new DemoOrderResult(10009, 30 + ticket, 40 + ticket, 100m, 0.01m, "done"));
         }
@@ -175,7 +244,7 @@ public sealed class Mt5DemoTradeProcessTransportTests : IDisposable
                 emit({"type": "ready"})
             elif op == "account":
                 emit({"type": "account", "mode": "demo", "currency": "USD", "balance": 1000.5, "equity": 990.25})
-            elif op == "risk_state":
+            elif op == "risk_state" and request["symbol"] != "WRONG.TYPE":
                 emit({"type": "risk_state", "realizedToday": -3.5, "floating": 1.25, "openPositions": 1})
             elif op == "positions":
                 emit({"type": "positions", "positions": [{"ticket": 5, "symbol": "TEST.SYM", "side": "sell",
@@ -184,8 +253,11 @@ public sealed class Mt5DemoTradeProcessTransportTests : IDisposable
                 if request["sl"] <= 0 or request["magic"] != 7310001:
                     emit({"type": "error", "message": "bad request"})
                 else:
-                    emit({"type": "order_result", "retcode": 10009, "deal": 11, "order": 22,
-                          "price": 100.02, "volume": request["volume"], "comment": request["side"]})
+                    emit({"type": "order_result", "retcode": 10010 if request["volume"] > 0.01 else 10009,
+                          "deal": 11, "order": 22, "price": 100.02, "volume": 0.01, "comment": request["side"],
+                          "partial": request["volume"] > 0.01})
+            elif op == "risk_state" and request["symbol"] == "WRONG.TYPE":
+                emit({"type": "positions", "positions": []})
             elif op == "close_position":
                 emit({"type": "error", "message": "No open position %d with this engine's magic number." % request["ticket"]})
             elif op == "hang":
@@ -208,6 +280,44 @@ public sealed class Mt5DemoTradeProcessTransportTests : IDisposable
             new DemoMarketOrder("TEST.SYM", TradeSide.Buy, 0.01m, 99.5m, null, 7_310_001, 10, "TEST"),
             CancellationToken.None);
         Assert.Equal(new DemoOrderResult(10009, 11, 22, 100.02m, 0.01m, "buy"), result);
+    }
+
+    [Fact]
+    public async Task APartialFillIsReported()
+    {
+        await using var transport = await ConnectAsync(FakeWorker);
+
+        var result = await transport.SendMarketAsync(
+            new DemoMarketOrder("TEST.SYM", TradeSide.Buy, 0.02m, 99.5m, null, 7_310_001, 10, "TEST"),
+            CancellationToken.None);
+
+        Assert.True(result.Partial);
+        Assert.Equal(0.01m, result.Volume);
+    }
+
+    [Fact]
+    public async Task AnUnexpectedResponseStopsTheWorkerSoNoLaterRequestReadsAStaleLine()
+    {
+        await using var transport = await ConnectAsync(FakeWorker);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            transport.GetRiskStateAsync("WRONG.TYPE", 7_310_001, CancellationToken.None));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.GetAccountAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ACancelledOrderStopsTheWorker()
+    {
+        var worker = FakeWorker.Replace("elif op == \"send_market\":", "elif op == \"send_market_disabled\":")
+            .Replace("elif op == \"hang\":", "elif op == \"send_market\":");
+        await using var transport = await ConnectAsync(worker);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.SendMarketAsync(
+            new DemoMarketOrder("TEST.SYM", TradeSide.Buy, 0.01m, 99.5m, null, 7_310_001, 10, "TEST"), cancel.Token));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.GetAccountAsync(CancellationToken.None));
     }
 
     [Fact]
