@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 mt5 = None
 
@@ -85,25 +86,48 @@ def filling_mode(symbol: str) -> int:
 
 
 def execute(request: dict) -> None:
+    # Checked again right before the request: the terminal may have switched accounts since.
+    require_demo()
     check = mt5.order_check(request)
     if check is None or int(check.retcode) != 0:
         detail = getattr(check, "comment", mt5.last_error()) if check is not None else mt5.last_error()
         raise RuntimeError(f"order_check rejected the request: {detail}")
     result = mt5.order_send(request)
     if result is None:
-        raise RuntimeError(f"order_send failed: {mt5.last_error()}")
-    if int(result.retcode) != mt5.TRADE_RETCODE_DONE:
-        raise RuntimeError(f"order_send was not filled (retcode {result.retcode}): {result.comment}")
-    emit({"type": "order_result", "retcode": int(result.retcode), "deal": int(result.deal),
+        raise RuntimeError(f"order_send gave no result ({mt5.last_error()}); the outcome is unknown, "
+                           "check positions and history in the terminal.")
+    retcode = int(result.retcode)
+    if retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_DONE_PARTIAL):
+        raise RuntimeError(f"order_send was not filled (retcode {retcode}): {result.comment}")
+    emit({"type": "order_result", "retcode": retcode, "deal": int(result.deal),
           "order": int(result.order), "price": float(result.price), "volume": float(result.volume),
-          "comment": str(result.comment)})
+          "comment": str(result.comment), "partial": retcode == mt5.TRADE_RETCODE_DONE_PARTIAL})
+
+
+def finite(value, name: str) -> float:
+    if isinstance(value, bool):
+        raise RuntimeError(f"{name} must be a number.")
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{name} must be a number.") from exc
+    if not math.isfinite(number):
+        raise RuntimeError(f"{name} must be a finite number.")
+    return number
 
 
 def positive(value, name: str) -> float:
-    number = float(value or 0)
+    number = finite(value, name)
     if number <= 0:
         raise RuntimeError(f"{name} must be positive.")
     return number
+
+
+def require_magic(magic: int) -> int:
+    # Manual trades carry magic 0: never list, close or count them.
+    if int(magic) <= 0:
+        raise RuntimeError("A positive magic number is required.")
+    return int(magic)
 
 
 def send_market(command: dict) -> None:
@@ -115,8 +139,10 @@ def send_market(command: dict) -> None:
         raise RuntimeError("side must be buy or sell.")
     volume = positive(command.get("volume"), "volume")
     sl = positive(command.get("sl"), "sl (a stop loss is required)")
-    tp = float(command.get("tp") or 0)
-    magic = int(positive(command.get("magic"), "magic"))
+    tp = finite(command.get("tp"), "tp")
+    if tp < 0:
+        raise RuntimeError("tp must be zero (none) or positive.")
+    magic = require_magic(int(positive(command.get("magic"), "magic")))
     tick = mt5.symbol_info_tick(symbol)
     if tick is None:
         raise RuntimeError(f"MT5 has no current quote for '{symbol}'.")
@@ -138,8 +164,11 @@ def send_market(command: dict) -> None:
 
 
 def own_positions(symbol: str | None, magic: int) -> list:
+    require_magic(magic)
     found = mt5.positions_get(symbol=symbol) if symbol else mt5.positions_get()
-    return [p for p in (found or []) if int(p.magic) == magic]
+    if found is None:
+        raise RuntimeError(f"MT5 could not list positions: {mt5.last_error()}")
+    return [p for p in found if int(p.magic) == magic]
 
 
 def positions(symbol: str, magic: int) -> None:
@@ -156,6 +185,7 @@ def positions(symbol: str, magic: int) -> None:
 
 
 def close_position(ticket: int, magic: int, deviation: int) -> None:
+    require_magic(magic)
     require_demo()
     match = [p for p in own_positions(None, magic) if int(p.ticket) == ticket]
     if not match:
@@ -181,19 +211,35 @@ def close_position(ticket: int, magic: int, deviation: int) -> None:
 
 
 def risk_state(symbol: str, magic: int) -> None:
-    """Today's (since 00:00 UTC) closed result and the open result for this magic number."""
-    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    deals = mt5.history_deals_get(start, start + timedelta(days=1)) or []
+    """Today's closed result and the open result for this magic number on the symbol.
+
+    "Today" is the broker server day (deal times are server time), taken from the
+    symbol's latest quote. Any query failure is an error: a missing history must never
+    look like a flat day.
+    """
+    require_magic(magic)
+    select(symbol)
+    tick = mt5.symbol_info_tick(symbol)
+    if tick is None or int(getattr(tick, "time", 0)) <= 0:
+        raise RuntimeError(f"MT5 has no current server time for '{symbol}'.")
+    day_start = int(tick.time) // 86_400 * 86_400
+    day_end = day_start + 86_400
+    deals = mt5.history_deals_get(datetime.fromtimestamp(day_start, tz=timezone.utc),
+                                  datetime.fromtimestamp(day_end, tz=timezone.utc))
+    if deals is None:
+        raise RuntimeError(f"MT5 could not read today's deals: {mt5.last_error()}")
+
+    exits = (mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_INOUT, mt5.DEAL_ENTRY_OUT_BY)
     realized = 0.0
     for deal in deals:
-        if int(deal.magic) != magic or (symbol and str(deal.symbol) != symbol):
+        if int(deal.magic) != magic or str(deal.symbol) != symbol or not day_start <= int(deal.time) < day_end:
             continue
-        realized += float(deal.commission) + float(deal.swap)
-        if int(deal.entry) == mt5.DEAL_ENTRY_OUT:
+        realized += float(deal.commission) + float(deal.swap) + float(getattr(deal, "fee", 0.0))
+        if int(deal.entry) in exits:
             realized += float(deal.profit)
-    open_positions = own_positions(symbol or None, magic)
+    open_positions = own_positions(symbol, magic)
     emit({"type": "risk_state", "realizedToday": round(realized, 8),
-          "floating": round(sum(float(p.profit) for p in open_positions), 8),
+          "floating": round(sum(float(p.profit) + float(getattr(p, "swap", 0.0)) for p in open_positions), 8),
           "openPositions": len(open_positions)})
 
 

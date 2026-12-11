@@ -46,8 +46,8 @@ class FakeMt5:
         self.mode = mode
         self.check_retcode = check_retcode
         self.send_retcode = send_retcode
-        self.positions = list(positions)
-        self.deals = list(deals)
+        self.positions = None if positions is None else list(positions)
+        self.deals = None if deals is None else list(deals)
         self.checked = []
         self.sent = []
 
@@ -150,7 +150,8 @@ class SendMarketTests(unittest.TestCase):
         self.assertEqual(MAGIC, sent["magic"])
         self.assertEqual(FakeMt5.ORDER_FILLING_IOC, sent["type_filling"])
         self.assertEqual({"type": "order_result", "retcode": 10009, "deal": 11, "order": 22,
-                          "price": 100.02, "volume": 0.01, "comment": "done"}, messages[-1])
+                          "price": 100.02, "volume": 0.01, "comment": "done",
+                          "partial": False}, messages[-1])
 
     def test_sell_uses_bid(self):
         fake = FakeMt5()
