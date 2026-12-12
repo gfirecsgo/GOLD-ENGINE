@@ -61,8 +61,9 @@ public sealed class Mt5PythonProcessTransport : IReadOnlyMt5MarketDataTransport
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true
+                CreateNoWindow = false
             };
+            start.ArgumentList.Add("-u");
             start.ArgumentList.Add(_options.WorkerScriptPath);
             start.ArgumentList.Add("--poll-ms");
             start.ArgumentList.Add(_options.PollIntervalMilliseconds.ToString(CultureInfo.InvariantCulture));

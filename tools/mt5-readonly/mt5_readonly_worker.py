@@ -24,7 +24,10 @@ def emit(message: dict) -> None:
 
 
 def command_reader() -> None:
-    for line in sys.stdin:
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            break
         try:
             commands.put(json.loads(line))
         except (json.JSONDecodeError, TypeError):
