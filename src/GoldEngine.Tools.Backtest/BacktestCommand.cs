@@ -126,14 +126,18 @@ public static class BacktestCommand
         var plumbing = options.Strategy == BacktestStrategyKind.PlumbingTest
             ? new PlumbingTestStrategy(options.StopTicks, options.TargetTicks)
             : null;
+        var pcm = options.Strategy == BacktestStrategyKind.PcmExperimental
+            ? new PcmExperimentalStrategy(options.Pcm)
+            : null;
         ValueTask<HistoricalBacktestEvent> Decide(
             Candle candle, InstrumentSpecification spec, PositionState? open, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             // The runner always fetches this candle's quote before asking for a decision.
-            return ValueTask.FromResult(plumbing is null
-                ? PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE")
-                : plumbing.Decide(candle, spec, open, lastQuote!));
+            return ValueTask.FromResult(
+                plumbing is not null ? plumbing.Decide(candle, spec, open, lastQuote!)
+                : pcm is not null ? pcm.Decide(candle, spec, open, lastQuote!)
+                : PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE"));
         }
 
         var result = await new HistoricalTradeLifecycle().RunWithPositionAsync(
@@ -180,12 +184,19 @@ public static class BacktestCommand
         if (options.Strategy == BacktestStrategyKind.PlumbingTest)
             await output.WriteLineAsync("plumbing-test is a pipeline check, not a trading strategy; its results say nothing about profitability.")
                 .ConfigureAwait(false);
+        if (options.Strategy == BacktestStrategyKind.PcmExperimental)
+            await output.WriteLineAsync("pcm-experimental is an experimental backtest translation, not canonical Fimathe; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
+                .ConfigureAwait(false);
         if (result.OpenPosition is not null)
             await output.WriteLineAsync("The position still open at the end is not counted in the results.").ConfigureAwait(false);
     }
 
-    private static string StrategyName(BacktestStrategyKind strategy) =>
-        strategy == BacktestStrategyKind.PlumbingTest ? "plumbing-test" : "none";
+    private static string StrategyName(BacktestStrategyKind strategy) => strategy switch
+    {
+        BacktestStrategyKind.PlumbingTest => "plumbing-test",
+        BacktestStrategyKind.PcmExperimental => "pcm-experimental",
+        _ => "none"
+    };
 
     private static string Format(decimal? value) =>
         value is { } number ? decimal.Round(number, 4).ToString(CultureInfo.InvariantCulture) : "n/a";

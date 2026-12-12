@@ -1,0 +1,178 @@
+using GoldEngine.Core;
+using GoldEngine.MarketData;
+using GoldEngine.PositionManager;
+
+namespace GoldEngine.Tools.Backtest;
+
+public enum PcmStopMode
+{
+    /// <summary>Stop at the middle of the four-candle cycle.</summary>
+    Mid,
+
+    /// <summary>Stop at the opposite side of the four-candle cycle.</summary>
+    Opposite
+}
+
+/// <summary>
+/// Explicit parameters for the experimental PCM translation. Ranges and spread
+/// are in price units of the traded symbol, never in assumed points or pips.
+/// </summary>
+public sealed record PcmExperimentalOptions(
+    decimal? MinimumRange = null,
+    decimal? MaximumRange = null,
+    decimal? MaximumSpread = null,
+    decimal TargetPercentOfRange = 90m,
+    PcmStopMode StopMode = PcmStopMode.Mid)
+{
+    public bool IsValid =>
+        (MinimumRange is null or > 0m) &&
+        (MaximumRange is null or > 0m) &&
+        (MinimumRange is null || MaximumRange is null || MaximumRange >= MinimumRange) &&
+        (MaximumSpread is null or >= 0m) &&
+        TargetPercentOfRange is > 0m and <= 200m;
+}
+
+/// <summary>
+/// Experimental, backtest-only translation of the Fimathe PCM idea chosen by the
+/// owner: a cycle is the high/low range of the previous four closed candles; a
+/// later candle closing outside that range is the breakout trigger; the target
+/// projects a configurable percentage of the range from the broken level
+/// (default 90%, i.e. a 100% projection with a 10% discount); the stop is the
+/// cycle middle or the opposite side. After an entry the history is cleared, so
+/// a fresh four-candle cycle must form before the next signal (a simplified
+/// "costura").
+///
+/// This is NOT the canonical Fimathe PCM: the repository research register
+/// (docs/PCM_M5_XAUUSD_RESEARCH.md) records that the creator's exact marking
+/// time, minimum channel size, entry, stop and target rules are not yet
+/// validated from primary sources. This strategy exists so those choices can be
+/// measured on historical ticks instead of argued about. It must not be wired
+/// to demo or live order execution until the rules are validated and the
+/// backtest on the owner's broker data supports it. Volume is the broker
+/// minimum; risk-based sizing is a later, separate step.
+/// </summary>
+public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = null)
+{
+    public const string RuleName = "PCM_EXPERIMENTAL_V1";
+    public const int CycleCandles = 4;
+
+    private readonly PcmExperimentalOptions _options = options ?? new PcmExperimentalOptions();
+    private readonly Queue<Candle> _history = new();
+
+    public HistoricalBacktestEvent Decide(
+        Candle candle,
+        InstrumentSpecification specification,
+        PositionState? openPosition,
+        HistoricalQuote quote)
+    {
+        ArgumentNullException.ThrowIfNull(candle);
+        ArgumentNullException.ThrowIfNull(specification);
+        ArgumentNullException.ThrowIfNull(quote);
+        if (!_options.IsValid)
+            throw new ArgumentException("Invalid PCM experimental options.", nameof(options));
+        if (!candle.IsValid)
+            return NoTrade(specification, candle, "PCM_INVALID_CANDLE");
+
+        if (openPosition is not null)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_POSITION_OPEN");
+        }
+
+        if (_history.Count < CycleCandles)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_BUILDING_CYCLE");
+        }
+
+        var cycleHigh = _history.Max(c => c.High);
+        var cycleLow = _history.Min(c => c.Low);
+        var range = cycleHigh - cycleLow;
+
+        if (range <= 0m)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_EMPTY_RANGE");
+        }
+        if (_options.MinimumRange is { } minimum && range < minimum)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_RANGE_TOO_SMALL");
+        }
+        if (_options.MaximumRange is { } maximum && range > maximum)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_RANGE_TOO_LARGE");
+        }
+        if (_options.MaximumSpread is { } maxSpread && quote.Ask - quote.Bid > maxSpread)
+        {
+            Remember(candle);
+            return NoTrade(specification, candle, "PCM_SPREAD_TOO_WIDE");
+        }
+
+        var projection = range * _options.TargetPercentOfRange / 100m;
+        var mid = (cycleHigh + cycleLow) / 2m;
+
+        if (candle.Close > cycleHigh)
+        {
+            var entry = quote.Ask;
+            var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleLow;
+            var target = cycleHigh + projection;
+            if (target <= entry || stop >= entry)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
+            }
+            return Enter(specification, candle, TradeSide.Buy, entry, stop, target, cycleHigh, cycleLow);
+        }
+
+        if (candle.Close < cycleLow)
+        {
+            var entry = quote.Bid;
+            var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleHigh;
+            var target = cycleLow - projection;
+            if (target >= entry || stop <= entry)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
+            }
+            return Enter(specification, candle, TradeSide.Sell, entry, stop, target, cycleHigh, cycleLow);
+        }
+
+        Remember(candle);
+        return NoTrade(specification, candle, "PCM_INSIDE_CYCLE");
+    }
+
+    private HistoricalBacktestEvent Enter(
+        InstrumentSpecification specification,
+        Candle candle,
+        TradeSide side,
+        decimal entry,
+        decimal stop,
+        decimal target,
+        decimal cycleHigh,
+        decimal cycleLow)
+    {
+        // Simplified costura: a fresh cycle must form after every entry, so the
+        // same breakout can never be re-entered.
+        _history.Clear();
+        var intent = new TradeIntent(
+            specification.Symbol, side, entry, stop, target, specification.MinimumVolume,
+            candle.Time, RuleName,
+            $"Experimental PCM breakout: cycle {cycleLow}-{cycleHigh}, stop {stop}, target {target}. " +
+            "Backtest only; not canonical Fimathe.");
+        return new HistoricalBacktestEvent(
+            specification.Symbol, candle.Time, DecisionStatus.Approved, "PCM_BREAKOUT_ENTRY", intent);
+    }
+
+    private void Remember(Candle candle)
+    {
+        _history.Enqueue(candle);
+        while (_history.Count > CycleCandles)
+            _history.Dequeue();
+    }
+
+    private static HistoricalBacktestEvent NoTrade(
+        InstrumentSpecification specification, Candle candle, string reason) =>
+        new(specification.Symbol, candle.Time, DecisionStatus.NoTrade, reason);
+}

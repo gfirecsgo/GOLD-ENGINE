@@ -52,5 +52,15 @@ Reads the tick file and prints: count, first/last tick time, minimum/maximum/ave
 |---|---|---|
 | `none` | Never trades. | Checks that the data runs through candles, quotes and the lifecycle. |
 | `plumbing-test` | Whenever flat, enters at the closing quote with the broker minimum volume, alternating buy and sell; stop and target are `--stop-ticks` / `--target-ticks` beyond the quote (buy: stop below Bid, target above Ask; sell: stop above Ask, target below Bid). | Exercises fills, exits, costs and accounting on real data. **It is not a trading strategy and its results say nothing about profitability.** |
+| `pcm-experimental` | The previous four closed candles form a cycle (their high/low range). A candle closing above the cycle high buys at Ask; closing below the cycle low sells at Bid. Target projects `--pcm-target-percent` of the range from the broken level (default 90, i.e. a 100% projection with a 10% discount); stop is the cycle middle by default, or the opposite side with `--pcm-stop opposite`. Optional `--pcm-min-range`, `--pcm-max-range` and `--pcm-max-spread` filters are in price units and fail closed. After an entry a fresh four-candle cycle must form before the next signal. Volume is the broker minimum. | Measures the owner's chosen PCM translation on historical ticks. **Experimental only: not canonical Fimathe (see `PCM_M5_XAUUSD_RESEARCH.md`), never wired to demo or live order execution, and no profitability is claimed.** |
 
-Fimathe and Costurada are not offered: their rules have not been confirmed against primary sources (Fimathe fails closed, Costurada is pending). A stop closer than the broker stops level, prices off the tick grid or any other invalid intent fails the run closed.
+Example PCM run (values are placeholders, not recommended settings):
+
+```powershell
+dotnet run --project src/GoldEngine.Tools.Backtest -c Release -- run `
+  --ticks C:\gold-data\XAUUSDm_2026-01-05.ticks.csv --spec C:\gold-data\XAUUSDm.spec.json `
+  --timeframe M5 --strategy pcm-experimental --pcm-max-spread 0.50 `
+  --slippage-ticks 1 --commission-per-lot 0 --tick-exits --trades-out C:\gold-data\pcm-trades.jsonl
+```
+
+Canonical Fimathe and Costurada are not offered: their rules have not been confirmed against primary sources (Fimathe fails closed, Costurada is pending). `pcm-experimental` is a separate, explicitly labelled measurement tool and does not change that status. A stop closer than the broker stops level, prices off the tick grid or any other invalid intent fails the run closed.
