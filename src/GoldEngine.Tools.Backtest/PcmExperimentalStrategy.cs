@@ -24,7 +24,9 @@ public sealed record PcmExperimentalOptions(
     decimal TargetPercentOfRange = 90m,
     PcmStopMode StopMode = PcmStopMode.Mid,
     bool NeutralZone = false,
-    decimal? MinimumRangeAtrMultiple = null)
+    decimal? MinimumRangeAtrMultiple = null,
+    int TrendEmaFast = 0,
+    int TrendEmaSlow = 0)
 {
     public bool IsValid =>
         (MinimumRange is null or > 0m) &&
@@ -32,6 +34,8 @@ public sealed record PcmExperimentalOptions(
         (MinimumRange is null || MaximumRange is null || MaximumRange >= MinimumRange) &&
         (MaximumSpread is null or >= 0m) &&
         (MinimumRangeAtrMultiple is null or > 0m) &&
+        ((TrendEmaFast == 0 && TrendEmaSlow == 0) ||
+         (TrendEmaFast > 0 && TrendEmaSlow > TrendEmaFast)) &&
         TargetPercentOfRange is > 0m and <= 200m;
 }
 
@@ -64,6 +68,10 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
     private const int AtrPeriod = 14;
 
     private readonly Queue<Candle> _history = new();
+    private decimal? _emaFast;
+    private decimal? _emaSlow;
+    private int _emaCandles;
+    private DateTimeOffset _emaLastTime;
 
     public HistoricalBacktestEvent Decide(
         Candle candle,
@@ -78,6 +86,8 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             throw new ArgumentException("Invalid PCM experimental options.");
         if (!candle.IsValid)
             return NoTrade(specification, candle, "PCM_INVALID_CANDLE");
+
+        UpdateTrend(candle);
 
         if (openPosition is not null)
         {
@@ -146,10 +156,26 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             }
         }
 
+        var trend = 0;
+        if (_options.TrendEmaFast > 0)
+        {
+            if (_emaCandles < _options.TrendEmaSlow || _emaFast is null || _emaSlow is null)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_TREND_WARMUP");
+            }
+            trend = _emaFast.Value > _emaSlow.Value ? 1 : _emaFast.Value < _emaSlow.Value ? -1 : 0;
+            if (trend == 0)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_NO_TREND");
+            }
+        }
+
         var projection = range * _options.TargetPercentOfRange / 100m;
         var mid = (cycleHigh + cycleLow) / 2m;
 
-        if (candle.Close > cycleHigh && direction >= 0)
+        if (candle.Close > cycleHigh && direction >= 0 && trend >= 0)
         {
             var entry = quote.Ask;
             var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleLow;
@@ -162,7 +188,7 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             return Enter(specification, candle, TradeSide.Buy, entry, stop, target, cycleHigh, cycleLow);
         }
 
-        if (candle.Close < cycleLow && direction <= 0)
+        if (candle.Close < cycleLow && direction <= 0 && trend <= 0)
         {
             var entry = quote.Bid;
             var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleHigh;
@@ -220,6 +246,18 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
         _history.Enqueue(candle);
         while (_history.Count > HistoryCapacity)
             _history.Dequeue();
+    }
+
+    private void UpdateTrend(Candle candle)
+    {
+        if (_options.TrendEmaFast == 0 || candle.Time == _emaLastTime)
+            return;
+        _emaLastTime = candle.Time;
+        _emaCandles++;
+        _emaFast = _emaFast is null ? candle.Close
+            : candle.Close * (2m / (_options.TrendEmaFast + 1)) + _emaFast.Value * (1m - 2m / (_options.TrendEmaFast + 1));
+        _emaSlow = _emaSlow is null ? candle.Close
+            : candle.Close * (2m / (_options.TrendEmaSlow + 1)) + _emaSlow.Value * (1m - 2m / (_options.TrendEmaSlow + 1));
     }
 
     private static decimal? AverageTrueRange(Candle[] history)

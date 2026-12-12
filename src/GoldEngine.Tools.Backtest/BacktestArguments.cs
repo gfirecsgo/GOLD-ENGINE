@@ -45,7 +45,7 @@ public static class BacktestArguments
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
-                 [--pcm-min-range-atr <multiple>]
+                 [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -78,7 +78,7 @@ public static class BacktestArguments
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
-        "--pcm-min-range-atr"
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone" };
@@ -126,7 +126,7 @@ public static class BacktestArguments
 
         PcmExperimentalOptions? pcm = null;
         var pcmOptionNames = new[]
-            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop", "--pcm-min-range-atr" };
+            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop", "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow" };
         if (strategy == BacktestStrategyKind.PcmExperimental)
         {
             decimal? pcmMinRange = null;
@@ -153,10 +153,25 @@ public static class BacktestArguments
                 }
             }
 
+            var trendFast = 0;
+            var trendSlow = 0;
+            if (values.TryGetValue("--pcm-trend-ema-fast", out var rawFast))
+            {
+                error = ParsePositiveInt(rawFast, "--pcm-trend-ema-fast", out trendFast);
+                if (error is not null)
+                    return error;
+            }
+            if (values.TryGetValue("--pcm-trend-ema-slow", out var rawSlow))
+            {
+                error = ParsePositiveInt(rawSlow, "--pcm-trend-ema-slow", out trendSlow);
+                if (error is not null)
+                    return error;
+            }
+
             pcm = new PcmExperimentalOptions(
                 pcmMinRange, pcmMaxRange, pcmMaxSpread,
                 pcmTargetPercent ?? 90m, stopMode,
-                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr);
+                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr, trendFast, trendSlow);
             if (!pcm.IsValid)
                 return "PCM options are inconsistent: check range limits and --pcm-target-percent (above 0, at most 200).";
         }

@@ -145,6 +145,20 @@ public sealed class PcmExperimentalStrategyTests
     }
 
     [Fact]
+    public void TrendFilterFailsClosedDuringWarmup()
+    {
+        var strategy = new PcmExperimentalStrategy(
+            new PcmExperimentalOptions(TrendEmaFast: 50, TrendEmaSlow: 200));
+        FeedCycle(strategy);
+
+        var breakout = Candle(20, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
+        Assert.Equal("PCM_TREND_WARMUP", decision.ReasonCode);
+    }
+
+    [Fact]
     public void CloseBelowCycleSellsWithOppositeStopWhenConfigured()
     {
         var strategy = new PcmExperimentalStrategy(
