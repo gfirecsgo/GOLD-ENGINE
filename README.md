@@ -12,7 +12,7 @@ Advanced algorithmic trading research engine for Forex, initially focused on XAU
 **Research / simulation only. Live order execution is disabled and out of scope until explicitly authorized.** No real-account credentials or trading secrets belong in this repository.
 
 ## Current assumptions
-- Instrument scope: Forex; initial reference symbol XAUUSDm.
+- Instrument scope: Forex; symbol on the owner's Hantec demo is `XAUUSD` (verified 2026-12-12, no `m` suffix).
 - Broker/platform target: Hantec Markets via MetaTrader 5.
 - Language/runtime: C# / .NET.
 - Timeframes and session rules are provisional and must be validated.
@@ -36,11 +36,40 @@ An isolated `StopReversalSimulator` now models optional stop-triggered direction
 
 Historical Bid/Ask ticks can be downloaded read-only through the same MT5 adapter, saved with `HistoricalTickCsv`, and turned into one no-look-ahead quote per candle by `TickQuoteProvider` (see `docs/MT5_READ_ONLY_ADAPTER.md`). `GoldEngine.Tools.TickExport` is a read-only console that saves a tick range from the logged-in terminal to CSV. `HistoricalTradeLifecycle` can optionally check stop/target on every tick between candles instead of one snapshot per candle (see `docs/HISTORICAL_REPLAY.md`).
 
-`GoldEngine.Tools.Backtest` runs the pipeline end to end from files: a tick CSV and the symbol specification JSON saved by `TickExport --spec-out`. `quality` reports tick gaps, wide spreads and same-millisecond ticks; `run` builds Bid candles from the ticks, quotes each candle with its last tick, and runs the simulated lifecycle with an explicit strategy: `none` or `plumbing-test`, a pipeline check that is not a trading strategy (see `docs/BACKTEST_CONSOLE.md`).
+`GoldEngine.Tools.Backtest` runs the pipeline end to end from files: a tick CSV and the symbol specification JSON saved by `TickExport --spec-out`. `quality` reports tick gaps, wide spreads and same-millisecond ticks; `run` builds Bid candles from the ticks, quotes each candle with its last tick, and runs the simulated lifecycle with an explicit strategy: `none`, `plumbing-test` (pipeline check, not a trading strategy), `pcm-experimental` (four-candle cycle breakout/fade variants) or `donchian-experimental` (40-candle Donchian + EMA 50/200 trend + ATR stop/target), the last two backtest-only measurement tools (see `docs/BACKTEST_CONSOLE.md`).
 
 Sizing, execution, the trade lifecycle and accounting read `InstrumentSpecification` the same way. Volumes sit on one broker grid anchored at the minimum (`min + k * step`, at most the maximum), and realized losses and costs use the same loss tick value that sizing uses (see `docs/RISK_MANAGEMENT.md` and `docs/FINANCIAL_ACCOUNTING.md`).
 
 No profitable performance is claimed. Strategy fidelity is incomplete until ambiguous rules are confirmed against primary source material and chart examples.
+
+## Strategy research status (2026-12-12)
+
+Real Hantec ticks were exported with the manual console exporter
+(`tools/mt5-readonly/export_ticks_manual.py`, Python 3.12; the C# transport
+still times out on the owner's machine) and three experimental strategies
+were measured with predefined criteria and untouched out-of-sample periods,
+lot 0.01, max spread 0.50, tick exits, zero commission/slippage:
+
+- **PCM breakout** (4-candle cycle, min range 15): +202.78 USD / PF 1.22 on
+  2026-11-09..12-11, but **-20.69 / PF 0.95** out of sample
+  (2026-10-05..11-08). Neutral-zone, ATR-multiple and EMA-trend filters all
+  made it worse. Six months (2026-06-15..12-12): +188.72 / PF 1.05,
+  inconclusive, drawdown larger than net.
+- **PCM fade** (sell upside breakout toward cycle mid, min range 10):
+  positive on two periods, **-70.71 / PF 0.93** on the untouched
+  2026-08-31..10-04 period and -108.63 / PF 0.98 over six months.
+  Hypothesis closed.
+- **Donchian 40 + EMA 50/200 + 2.5x ATR stop / 3.5x ATR target** (M5):
+  +176.10 / PF 1.31, then -74.35 and -82.29 on the other periods;
+  six months +137.53 / PF 1.05, inconclusive. H1 over six months:
+  -29.27 / PF 0.96.
+
+Conclusion: no tested strategy shows a robust edge on XAUUSD M5 after
+spread, and none is wired to demo or live execution. The value built is
+the laboratory: real-tick export, honest backtest, predefined criteria and
+untouched validation periods. Project skills for this workflow live in
+`.claude/skills/` (`gold-timemachine`, `gold-risk`, `gold-news`,
+`gold-scanner`).
 
 ## Research and experiment documentation
 - docs/FIMATHE_KNOWLEDGE_BASE.md: evidence and known methodology concepts.
@@ -73,7 +102,7 @@ GitHub Actions runs restore, build, and tests on every branch push and every pul
 - See `docs/INTEGRATION_STATUS.md` for the full pending list.
 
 ## Roadmap (where to continue)
-Status on 2026-12-11, with the backtest console branch merged with PR #44: 562 .NET tests and 7 Python tests passing locally. Details and the continuation prompt are in `docs/NEXT_STEPS_PROMPT.md`.
+Status on 2026-12-12: experimental PCM/Donchian backtest strategies and Gold Engine skills merged with PR #52; demo-only order execution exists with safety gates and no strategy wired. Details and the continuation prompt are in `docs/NEXT_STEPS_PROMPT.md`.
 
 1. **Repo only**
    - Done: tick-level exits, tick export (with `--spec-out`), tick quality report, tick-to-candle aggregation and the end-to-end backtest console (`docs/BACKTEST_CONSOLE.md`).
