@@ -83,6 +83,82 @@ public sealed class PcmExperimentalStrategyTests
     }
 
     [Fact]
+    public void NeutralZoneBlocksBreakoutAgainstPriorDirection()
+    {
+        var strategy = new PcmExperimentalStrategy(new PcmExperimentalOptions(NeutralZone: true));
+        // Prior close below the cycle low sets bearish direction.
+        var prior = Candle(-5, 99m, 99.2m, 98.5m, 98.8m);
+        strategy.Decide(prior, Spec, null, Quote(prior, prior.Close, prior.Close + 0.02m));
+        FeedCycle(strategy);
+
+        var breakout = Candle(20, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
+    }
+
+    [Fact]
+    public void NeutralZoneAllowsBreakoutWithPriorDirection()
+    {
+        var strategy = new PcmExperimentalStrategy(new PcmExperimentalOptions(NeutralZone: true));
+        var prior = Candle(-5, 101m, 101.6m, 100.8m, 101.4m);
+        strategy.Decide(prior, Spec, null, Quote(prior, prior.Close, prior.Close + 0.02m));
+        FeedCycle(strategy);
+
+        var breakout = Candle(20, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        Assert.Equal(DecisionStatus.Approved, decision.Status);
+    }
+
+    [Fact]
+    public void AtrMultipleBlocksCycleSmallRelativeToVolatility()
+    {
+        var strategy = new PcmExperimentalStrategy(
+            new PcmExperimentalOptions(MinimumRangeAtrMultiple: 3m));
+        // Fifteen wide candles: ATR about 4, cycle range 2 is below 3x ATR.
+        for (var i = 0; i < 15; i++)
+        {
+            var candle = Candle(i * 5, 100m, 102m, 98m, 100m);
+            strategy.Decide(candle, Spec, null, Quote(candle, candle.Close, candle.Close + 0.02m));
+        }
+        FeedCycleAt(strategy, 75);
+
+        var breakout = Candle(95, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
+        Assert.Equal("PCM_RANGE_BELOW_ATR_MULTIPLE", decision.ReasonCode);
+    }
+
+    private static void FeedCycleAt(PcmExperimentalStrategy strategy, int startMinute)
+    {
+        var candles = new[]
+        {
+            Candle(startMinute, 100m, 100.6m, 99.4m, 100.2m),
+            Candle(startMinute + 5, 100.2m, 101m, 99.8m, 100.8m),
+            Candle(startMinute + 10, 100.8m, 100.9m, 99m, 99.6m),
+            Candle(startMinute + 15, 99.6m, 100.4m, 99.5m, 100.1m)
+        };
+        foreach (var candle in candles)
+            strategy.Decide(candle, Spec, null, Quote(candle, candle.Close, candle.Close + 0.02m));
+    }
+
+    [Fact]
+    public void TrendFilterFailsClosedDuringWarmup()
+    {
+        var strategy = new PcmExperimentalStrategy(
+            new PcmExperimentalOptions(TrendEmaFast: 50, TrendEmaSlow: 200));
+        FeedCycle(strategy);
+
+        var breakout = Candle(20, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        Assert.Equal(DecisionStatus.NoTrade, decision.Status);
+        Assert.Equal("PCM_TREND_WARMUP", decision.ReasonCode);
+    }
+
+    [Fact]
     public void CloseBelowCycleSellsWithOppositeStopWhenConfigured()
     {
         var strategy = new PcmExperimentalStrategy(

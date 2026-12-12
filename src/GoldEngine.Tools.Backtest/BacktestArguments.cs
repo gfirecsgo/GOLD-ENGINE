@@ -15,7 +15,10 @@ public enum BacktestStrategyKind
     /// Experimental four-candle PCM translation for backtest measurement only.
     /// Not canonical Fimathe; never wired to order execution.
     /// </summary>
-    PcmExperimental
+    PcmExperimental,
+
+    /// <summary>Donchian breakout with EMA trend and ATR stop/target, backtest only.</summary>
+    DonchianExperimental
 }
 
 public sealed record BacktestRunOptions(
@@ -31,7 +34,8 @@ public sealed record BacktestRunOptions(
     bool TickExits,
     string? TradesOutputPath,
     bool Overwrite = false,
-    PcmExperimentalOptions? Pcm = null);
+    PcmExperimentalOptions? Pcm = null,
+    DonchianExperimentalOptions? Donchian = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -40,11 +44,12 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
-                 [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>]
+                 [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
+                 [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -76,10 +81,11 @@ public static class BacktestArguments
     {
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
-        "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop"
+        "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread"
     };
 
-    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite" };
+    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade" };
 
     private static readonly HashSet<string> QualityValues = new(StringComparer.Ordinal)
     {
@@ -104,7 +110,8 @@ public static class BacktestArguments
             case "none": strategy = BacktestStrategyKind.None; break;
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
-            default: return "--strategy must be none, plumbing-test or pcm-experimental. Costurada is not available.";
+            case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
+            default: return "--strategy must be none, plumbing-test, pcm-experimental or donchian-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -124,17 +131,19 @@ public static class BacktestArguments
 
         PcmExperimentalOptions? pcm = null;
         var pcmOptionNames = new[]
-            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop" };
+            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop", "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow" };
         if (strategy == BacktestStrategyKind.PcmExperimental)
         {
             decimal? pcmMinRange = null;
             decimal? pcmMaxRange = null;
             decimal? pcmMaxSpread = null;
             decimal? pcmTargetPercent = null;
+            decimal? pcmMinRangeAtr = null;
             error = ParseOptionalPositive(values, "--pcm-min-range", out pcmMinRange)
                 ?? ParseOptionalPositive(values, "--pcm-max-range", out pcmMaxRange)
                 ?? ParseOptionalNonNegative(values, "--pcm-max-spread", out pcmMaxSpread)
-                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent);
+                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent)
+                ?? ParseOptionalPositive(values, "--pcm-min-range-atr", out pcmMinRangeAtr);
             if (error is not null)
                 return error;
 
@@ -149,15 +158,46 @@ public static class BacktestArguments
                 }
             }
 
+            var trendFast = 0;
+            var trendSlow = 0;
+            if (values.TryGetValue("--pcm-trend-ema-fast", out var rawFast))
+            {
+                error = ParsePositiveInt(rawFast, "--pcm-trend-ema-fast", out trendFast);
+                if (error is not null)
+                    return error;
+            }
+            if (values.TryGetValue("--pcm-trend-ema-slow", out var rawSlow))
+            {
+                error = ParsePositiveInt(rawSlow, "--pcm-trend-ema-slow", out trendSlow);
+                if (error is not null)
+                    return error;
+            }
+
             pcm = new PcmExperimentalOptions(
                 pcmMinRange, pcmMaxRange, pcmMaxSpread,
-                pcmTargetPercent ?? 90m, stopMode);
+                pcmTargetPercent ?? 90m, stopMode,
+                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr, trendFast, trendSlow,
+                flags.Contains("--pcm-fade"));
             if (!pcm.IsValid)
                 return "PCM options are inconsistent: check range limits and --pcm-target-percent (above 0, at most 200).";
         }
-        else if (pcmOptionNames.Any(values.ContainsKey))
+        else if (pcmOptionNames.Any(values.ContainsKey) || flags.Contains("--pcm-neutral-zone") || flags.Contains("--pcm-fade"))
         {
             return "PCM options apply only to --strategy pcm-experimental.";
+        }
+
+        DonchianExperimentalOptions? donchian = null;
+        if (strategy == BacktestStrategyKind.DonchianExperimental)
+        {
+            decimal? donMaxSpread = null;
+            error = ParseOptionalNonNegative(values, "--don-max-spread", out donMaxSpread);
+            if (error is not null)
+                return error;
+            donchian = new DonchianExperimentalOptions(MaximumSpread: donMaxSpread);
+        }
+        else if (values.ContainsKey("--don-max-spread"))
+        {
+            return "--don-max-spread applies only to --strategy donchian-experimental.";
         }
 
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
@@ -182,7 +222,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian);
         return null;
     }
 

@@ -129,6 +129,9 @@ public static class BacktestCommand
         var pcm = options.Strategy == BacktestStrategyKind.PcmExperimental
             ? new PcmExperimentalStrategy(options.Pcm)
             : null;
+        var donchian = options.Strategy == BacktestStrategyKind.DonchianExperimental
+            ? new DonchianExperimentalStrategy(options.Donchian)
+            : null;
         ValueTask<HistoricalBacktestEvent> Decide(
             Candle candle, InstrumentSpecification spec, PositionState? open, CancellationToken token)
         {
@@ -137,6 +140,7 @@ public static class BacktestCommand
             return ValueTask.FromResult(
                 plumbing is not null ? plumbing.Decide(candle, spec, open, lastQuote!)
                 : pcm is not null ? pcm.Decide(candle, spec, open, lastQuote!)
+                : donchian is not null ? donchian.Decide(candle, spec, open, lastQuote!)
                 : PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE"));
         }
 
@@ -187,6 +191,9 @@ public static class BacktestCommand
         if (options.Strategy == BacktestStrategyKind.PcmExperimental)
             await output.WriteLineAsync("pcm-experimental is an experimental backtest translation, not canonical Fimathe; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
                 .ConfigureAwait(false);
+        if (options.Strategy == BacktestStrategyKind.DonchianExperimental)
+            await output.WriteLineAsync("donchian-experimental is a backtest measurement only; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
+                .ConfigureAwait(false);
         if (result.OpenPosition is not null)
             await output.WriteLineAsync("The position still open at the end is not counted in the results.").ConfigureAwait(false);
     }
@@ -195,6 +202,7 @@ public static class BacktestCommand
     {
         BacktestStrategyKind.PlumbingTest => "plumbing-test",
         BacktestStrategyKind.PcmExperimental => "pcm-experimental",
+        BacktestStrategyKind.DonchianExperimental => "donchian-experimental",
         _ => "none"
     };
 
