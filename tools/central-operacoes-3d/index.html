@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold Engine — Central de Operações 3D</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#050914;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#eef2ff}
+  #app{position:fixed;inset:0}
+  .hud{position:fixed;left:16px;top:16px;z-index:10;background:rgba(8,14,30,.72);border:1px solid rgba(245,197,66,.35);border-radius:16px;padding:14px 16px;backdrop-filter:blur(8px);max-width:340px}
+  .hud h1{margin:0;font-size:22px;letter-spacing:.06em}.hud h1 span{color:#f5c542}
+  .hud p{margin:6px 0 0;color:#aebfe0;font-size:14px;line-height:1.45}
+  .card{position:fixed;right:16px;bottom:16px;z-index:10;background:rgba(8,14,30,.78);border:1px solid rgba(120,150,220,.35);border-radius:16px;padding:14px 16px;backdrop-filter:blur(8px);min-width:240px}
+  .card b{color:#f5c542}.card div{color:#c7d4f2;font-size:14px;line-height:1.55}
+  .hint{position:fixed;left:16px;bottom:16px;z-index:10;color:#8ea3c7;font-size:13px;background:rgba(8,14,30,.55);padding:8px 11px;border-radius:999px}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div class="hud">
+  <h1>GOLD <span>ENGINE</span></h1>
+  <p>Central de Operações 3D<br>Os robôs por andar. Só sobe quem passa nos testes.</p>
+</div>
+<div class="card" id="card">
+  <b>Gold Engine</b>
+  <div>XAUUSD · Fimathe PCM<br>Andar: Demo principal<br>MT5 · magic 7310001<br>Estado: aguardando status da demo</div>
+</div>
+<div class="hint">Arrasta para rodar · scroll para zoom · clica no robô dourado</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050914);
+scene.fog = new THREE.Fog(0x050914, 42, 95);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, .1, 200);
+camera.position.set(20, 15, 24);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+app.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 7, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * .52;
+controls.minDistance = 12;
+controls.maxDistance = 55;
+
+scene.add(new THREE.AmbientLight(0x8fb4ff, .75));
+const moon = new THREE.DirectionalLight(0xdde8ff, 2.2);
+moon.position.set(-12, 24, 10);
+moon.castShadow = true;
+scene.add(moon);
+const goldLight = new THREE.PointLight(0xf5c542, 55, 34);
+goldLight.position.set(0, 17, 7);
+scene.add(goldLight);
+
+// Ground / city glow
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(34, 64),
+  new THREE.MeshStandardMaterial({color:0x0a1226, roughness:.9})
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+for (let i=0;i<70;i++){
+  const h = 1 + Math.random()*6;
+  const tower = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4+Math.random()*2, h, 1.4+Math.random()*2),
+    new THREE.MeshStandardMaterial({color:0x0d1730, emissive:0x10224d, emissiveIntensity:.35})
+  );
+  const a = Math.random()*Math.PI*2, r = 20 + Math.random()*13;
+  tower.position.set(Math.cos(a)*r, h/2, Math.sin(a)*r);
+  scene.add(tower);
+}
+
+// Stars
+{
+  const pts=[];
+  for(let i=0;i<700;i++) pts.push((Math.random()-.5)*140, 18+Math.random()*55, (Math.random()-.5)*140);
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xcfe0ff,size:.09})));
+}
+
+const floors = [
+  {name:'Central de dados', color:0x1b2c55},
+  {name:'Laboratório', color:0x17365e},
+  {name:'Demo principal', color:0x6b4d08},
+  {name:'Observação', color:0x1d3d5c},
+  {name:'Real', color:0x263d2a},
+  {name:'Terraço', color:0x123a4a},
+];
+const W=11, D=8, H=2.35;
+const building = new THREE.Group();
+scene.add(building);
+
+function textSprite(text, scale=1, color='#ffffff'){
+  const c=document.createElement('canvas'); c.width=1024; c.height=160;
+  const x=c.getContext('2d');
+  x.font='800 74px system-ui, sans-serif';
+  x.textAlign='center'; x.textBaseline='middle';
+  x.shadowColor='rgba(0,0,0,.8)'; x.shadowBlur=16;
+  x.fillStyle=color; x.fillText(text,512,84);
+  const tex=new THREE.CanvasTexture(c);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
+  sp.scale.set(7.2*scale,1.12*scale,1);
+  return sp;
+}
+
+floors.forEach((floor,i)=>{
+  const y = H/2 + i*H;
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(W, H*.92, D),
+    new THREE.MeshStandardMaterial({color:floor.color, roughness:.55, metalness:.18, transparent:true, opacity:.94})
+  );
+  slab.position.y=y; slab.castShadow=true; slab.receiveShadow=true;
+  building.add(slab);
+
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(W+.28,.12,D+.28),
+    new THREE.MeshStandardMaterial({color:0xf5c542, emissive:0x8a5c00, emissiveIntensity:.75})
+  );
+  trim.position.y=y+H*.48;
+  building.add(trim);
+
+  // Lit windows on front and sides
+  for(let col=0; col<8; col++){
+    const lit = Math.random()>.28;
+    const win = new THREE.Mesh(
+      new THREE.PlaneGeometry(.82,.62),
+      new THREE.MeshStandardMaterial({color:lit?0xffd98a:0x16264a, emissive:lit?0xffb52e:0x0a1838, emissiveIntensity:lit?1.5:.35})
+    );
+    win.position.set(-4.4+col*1.26, y+.12, D/2+.012);
+    building.add(win);
+  }
+  const label=textSprite(floor.name,.72, i===2 ? '#ffd166' : '#eaf0ff');
+  label.position.set(0,y+.05,D/2+1.25);
+  building.add(label);
+});
+
+// Rooftop pool + lounge
+const roofY = floors.length*H;
+const pool = new THREE.Mesh(
+  new THREE.BoxGeometry(4.8,.18,2.6),
+  new THREE.MeshStandardMaterial({color:0x19b8d6, emissive:0x087a96, emissiveIntensity:.9, roughness:.15})
+);
+pool.position.set(-2.2, roofY+.12, 0);
+building.add(pool);
+const sign=textSprite('GOLD ENGINE',1.05,'#f5c542');
+sign.position.set(0,roofY+1.25,2.4);
+building.add(sign);
+
+// Robot avatar builder
+function robot(color=0xf5c542, scale=1){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshStandardMaterial({color, roughness:.32, metalness:.55, emissive:color, emissiveIntensity:.16});
+  const dark=new THREE.MeshStandardMaterial({color:0x101827, roughness:.45, metalness:.4});
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.48,6,14), mat);
+  body.position.y=.72; body.castShadow=true; g.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.34,24,18), mat);
+  head.position.y=1.42; head.castShadow=true; g.add(head);
+  const visor=new THREE.Mesh(new THREE.BoxGeometry(.46,.17,.08), dark);
+  visor.position.set(0,1.46,.29); g.add(visor);
+  [-.13,.13].forEach(x=>{
+    const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,10,10), new THREE.MeshStandardMaterial({color:0x7ee2ff, emissive:0x22b8ee, emissiveIntensity:2}));
+    eye.position.set(x,1.46,.345); g.add(eye);
+  });
+  [-.48,.48].forEach(x=>{
+    const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.1,.42,4,10), mat);
+    arm.position.set(x,.78,0); arm.rotation.z=x<0?.28:-.28; g.add(arm);
+  });
+  g.scale.setScalar(scale);
+  return g;
+}
+
+// Gold Engine on Demo floor (index 2), walking a small patrol
+const gold = robot(0xf5c542, 1.08);
+gold.name='Gold Engine';
+gold.position.set(-2.8, 2*H+.08, D/2+.95);
+scene.add(gold);
+const goldLabel=textSprite('Gold Engine',.62,'#ffd166');
+goldLabel.position.set(0,2.15,0);
+gold.add(goldLabel);
+
+// Quiet placeholder robots in Lab / Data, clearly not trading real
+const labBot=robot(0x7aa7ff,.82); labBot.position.set(3.2,1*H+.08,D/2+.9); scene.add(labBot);
+const dataBot=robot(0x65e6c4,.82); dataBot.position.set(-3.4,.08,D/2+.9); scene.add(dataBot);
+const roofBot=robot(0xff9ecb,.78); roofBot.position.set(3.1,roofY+.08,.8); scene.add(roofBot);
+
+
+// ---- Detailed interiors: desks, screens, plants, elevator, lounge ----
+function screenTexture(up=true){
+  const c=document.createElement('canvas'); c.width=256; c.height=160;
+  const x=c.getContext('2d');
+  x.fillStyle='#06101f'; x.fillRect(0,0,256,160);
+  x.strokeStyle='rgba(120,170,255,.25)';
+  for(let i=0;i<6;i++){x.beginPath();x.moveTo(0,i*32);x.lineTo(256,i*32);x.stroke();}
+  x.strokeStyle=up?'#35e08a':'#ff5c7a'; x.lineWidth=5; x.beginPath();
+  let y=up?125:35; x.moveTo(8,y);
+  for(let i=1;i<12;i++){ y += (up?-1:1)*(4+Math.random()*13) + (Math.random()-.5)*16; y=Math.max(18,Math.min(142,y)); x.lineTo(8+i*21,y); }
+  x.stroke();
+  x.fillStyle='#ffd166'; x.font='700 24px system-ui'; x.fillText('XAUUSD',14,30);
+  return new THREE.CanvasTexture(c);
+}
+const screenTex=[screenTexture(true),screenTexture(false),screenTexture(true)];
+function desk(x,y,z,tex){
+  const g=new THREE.Group();
+  const top=new THREE.Mesh(new THREE.BoxGeometry(1.7,.09,.62), new THREE.MeshStandardMaterial({color:0x2a3550,roughness:.4,metalness:.3}));
+  top.position.y=.52; top.castShadow=true; g.add(top);
+  [-.72,.72].forEach(dx=>{
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(.08,.52,.5), new THREE.MeshStandardMaterial({color:0x141d33}));
+    leg.position.set(dx,.26,0); g.add(leg);
+  });
+  [-.42,.42].forEach((dx,i)=>{
+    const mon=new THREE.Mesh(new THREE.BoxGeometry(.72,.46,.05), new THREE.MeshStandardMaterial({color:0x0a0f1c}));
+    mon.position.set(dx,.86,-.12); mon.rotation.y=i?-.18:.18; g.add(mon);
+    const scr=new THREE.Mesh(new THREE.PlaneGeometry(.64,.38), new THREE.MeshBasicMaterial({map:tex}));
+    scr.position.set(dx,.86,-.09); scr.rotation.y=i?-.18:.18; g.add(scr);
+  });
+  const chair=new THREE.Mesh(new THREE.BoxGeometry(.46,.5,.12), new THREE.MeshStandardMaterial({color:0x1c2a4d,roughness:.7}));
+  chair.position.set(0,.55,.48); g.add(chair);
+  const seat=new THREE.Mesh(new THREE.BoxGeometry(.46,.08,.44), new THREE.MeshStandardMaterial({color:0x24365e}));
+  seat.position.set(0,.34,.34); g.add(seat);
+  g.position.set(x,y,z);
+  return g;
+}
+function plant(x,y,z,s=1){
+  const g=new THREE.Group();
+  const pot=new THREE.Mesh(new THREE.CylinderGeometry(.18,.14,.3,12), new THREE.MeshStandardMaterial({color:0x8a5a2b}));
+  pot.position.y=.15; g.add(pot);
+  for(let i=0;i<5;i++){
+    const leaf=new THREE.Mesh(new THREE.ConeGeometry(.13,.75,8), new THREE.MeshStandardMaterial({color:0x1f9d63,roughness:.8}));
+    leaf.position.set((Math.random()-.5)*.25,.62,(Math.random()-.5)*.25);
+    leaf.rotation.set((Math.random()-.5)*.7,0,(Math.random()-.5)*.7);
+    g.add(leaf);
+  }
+  g.position.set(x,y,z); g.scale.setScalar(s);
+  return g;
+}
+// Interior fit-out per floor, visible from the front balcony
+floors.forEach((floor,i)=>{
+  const baseY=i*H+.06;
+  [-3.4,0,3.4].forEach((x,j)=>{
+    if(i===5 && j!==1) return; // terrace stays open
+    scene.add(desk(x,baseY,D/2-.55,screenTex[(i+j)%3]));
+  });
+  scene.add(plant(-4.9,baseY,D/2-.4,1));
+  scene.add(plant(4.9,baseY,D/2-.4,.9));
+  // Warm ceiling strip
+  const strip=new THREE.Mesh(new THREE.BoxGeometry(W-1,.06,.18),
+    new THREE.MeshStandardMaterial({color:0xffe2a0,emissive:0xffb52e,emissiveIntensity:1.6}));
+  strip.position.set(0,baseY+H-.28,D/2-.5);
+  scene.add(strip);
+});
+// Glass elevator shaft on the right side, cabin travelling
+const shaft=new THREE.Mesh(new THREE.BoxGeometry(1.25,floors.length*H,1.6),
+  new THREE.MeshStandardMaterial({color:0x7fd4ff,transparent:true,opacity:.16,roughness:.1,metalness:.2}));
+shaft.position.set(W/2+.85,(floors.length*H)/2,1.4);
+scene.add(shaft);
+const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.02,1.7,1.35),
+  new THREE.MeshStandardMaterial({color:0xf5c542,emissive:0x8a5c00,emissiveIntensity:.55,roughness:.3,metalness:.5}));
+cabin.position.set(W/2+.85,1,1.4);
+scene.add(cabin);
+// Rooftop lounge: sun beds + parasol
+[-.4,1.2,2.8].forEach(x=>{
+  const bed=new THREE.Mesh(new THREE.BoxGeometry(.62,.14,1.5), new THREE.MeshStandardMaterial({color:0xe8eefc,roughness:.8}));
+  bed.position.set(x,roofY+.16,1.9); scene.add(bed);
+});
+const parasol=new THREE.Mesh(new THREE.ConeGeometry(1.25,.42,10), new THREE.MeshStandardMaterial({color:0xf5c542,roughness:.7}));
+parasol.position.set(1.2,roofY+1.55,1.9); scene.add(parasol);
+const pole=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,1.5,8), new THREE.MeshStandardMaterial({color:0xcccccc}));
+pole.position.set(1.2,roofY+.8,1.9); scene.add(pole);
+// Extra resident robots so floors feel alive (placeholders, not trading)
+const residents=[
+  {c:0x8be0ff,f:0,x:1.8},{c:0xb49aff,f:1,x:-1.6},{c:0x7ee2a0,f:3,x:2.4},
+  {c:0xffd166,f:3,x:-2.6},{c:0xff9e7a,f:5,x:-3.9}
+];
+const residentBots=residents.map(r=>{
+  const b=robot(r.c,.8);
+  b.position.set(r.x,r.f*H+.08,D/2+.9);
+  scene.add(b);
+  return {b,...r};
+});
+
+const ray=new THREE.Raycaster(), mouse=new THREE.Vector2();
+addEventListener('pointerdown', e=>{
+  mouse.set((e.clientX/innerWidth)*2-1, -(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(mouse,camera);
+  if(ray.intersectObject(gold,true).length){
+    document.getElementById('card').innerHTML =
+      '<b>Gold Engine</b><div>XAUUSD · Fimathe PCM<br>Andar: Demo principal<br>MT5 · magic 7310001<br>Regra: só sobe para Real depois de passar na demo.</div>';
+  }
+});
+
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const t=clock.getElapsedTime();
+  // Patrol on the demo balcony
+  gold.position.x = Math.sin(t*.55)*3.1;
+  gold.position.y = 2*H+.08 + Math.abs(Math.sin(t*5))*.045;
+  gold.rotation.y = Math.cos(t*.55) > 0 ? Math.PI/2 : -Math.PI/2;
+  labBot.rotation.y = Math.sin(t*.7)*.5;
+  dataBot.position.x = -3.4 + Math.sin(t*.4)*.8;
+  roofBot.position.y = roofY+.08 + Math.abs(Math.sin(t*2.2))*.08;
+  cabin.position.y = 1.1 + (Math.sin(t*.32)*.5+.5)*(floors.length*H-2.2);
+  residentBots.forEach((r,i)=>{
+    r.b.position.x = r.x + Math.sin(t*.45+i*1.7)*.85;
+    r.b.rotation.y = Math.cos(t*.45+i*1.7) > 0 ? Math.PI/2 : -Math.PI/2;
+    r.b.position.y = r.f*H+.08 + Math.abs(Math.sin(t*4+i))*.035;
+  });
+  controls.update();
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize', ()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
