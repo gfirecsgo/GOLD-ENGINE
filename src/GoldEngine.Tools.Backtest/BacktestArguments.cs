@@ -44,7 +44,8 @@ public static class BacktestArguments
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
-                 [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>]
+                 [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
+                 [--pcm-min-range-atr <multiple>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -76,10 +77,11 @@ public static class BacktestArguments
     {
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
-        "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop"
+        "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
+        "--pcm-min-range-atr"
     };
 
-    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite" };
+    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone" };
 
     private static readonly HashSet<string> QualityValues = new(StringComparer.Ordinal)
     {
@@ -124,17 +126,19 @@ public static class BacktestArguments
 
         PcmExperimentalOptions? pcm = null;
         var pcmOptionNames = new[]
-            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop" };
+            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop", "--pcm-min-range-atr" };
         if (strategy == BacktestStrategyKind.PcmExperimental)
         {
             decimal? pcmMinRange = null;
             decimal? pcmMaxRange = null;
             decimal? pcmMaxSpread = null;
             decimal? pcmTargetPercent = null;
+            decimal? pcmMinRangeAtr = null;
             error = ParseOptionalPositive(values, "--pcm-min-range", out pcmMinRange)
                 ?? ParseOptionalPositive(values, "--pcm-max-range", out pcmMaxRange)
                 ?? ParseOptionalNonNegative(values, "--pcm-max-spread", out pcmMaxSpread)
-                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent);
+                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent)
+                ?? ParseOptionalPositive(values, "--pcm-min-range-atr", out pcmMinRangeAtr);
             if (error is not null)
                 return error;
 
@@ -151,11 +155,12 @@ public static class BacktestArguments
 
             pcm = new PcmExperimentalOptions(
                 pcmMinRange, pcmMaxRange, pcmMaxSpread,
-                pcmTargetPercent ?? 90m, stopMode);
+                pcmTargetPercent ?? 90m, stopMode,
+                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr);
             if (!pcm.IsValid)
                 return "PCM options are inconsistent: check range limits and --pcm-target-percent (above 0, at most 200).";
         }
-        else if (pcmOptionNames.Any(values.ContainsKey))
+        else if (pcmOptionNames.Any(values.ContainsKey) || flags.Contains("--pcm-neutral-zone"))
         {
             return "PCM options apply only to --strategy pcm-experimental.";
         }

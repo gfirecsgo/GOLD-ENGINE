@@ -22,13 +22,16 @@ public sealed record PcmExperimentalOptions(
     decimal? MaximumRange = null,
     decimal? MaximumSpread = null,
     decimal TargetPercentOfRange = 90m,
-    PcmStopMode StopMode = PcmStopMode.Mid)
+    PcmStopMode StopMode = PcmStopMode.Mid,
+    bool NeutralZone = false,
+    decimal? MinimumRangeAtrMultiple = null)
 {
     public bool IsValid =>
         (MinimumRange is null or > 0m) &&
         (MaximumRange is null or > 0m) &&
         (MinimumRange is null || MaximumRange is null || MaximumRange >= MinimumRange) &&
         (MaximumSpread is null or >= 0m) &&
+        (MinimumRangeAtrMultiple is null or > 0m) &&
         TargetPercentOfRange is > 0m and <= 200m;
 }
 
@@ -57,6 +60,9 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
     public const int CycleCandles = 4;
 
     private readonly PcmExperimentalOptions _options = options ?? new PcmExperimentalOptions();
+    private const int HistoryCapacity = 64;
+    private const int AtrPeriod = 14;
+
     private readonly Queue<Candle> _history = new();
 
     public HistoricalBacktestEvent Decide(
@@ -85,8 +91,10 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             return NoTrade(specification, candle, "PCM_BUILDING_CYCLE");
         }
 
-        var cycleHigh = _history.Max(c => c.High);
-        var cycleLow = _history.Min(c => c.Low);
+        var history = _history.ToArray();
+        var cycle = history[^CycleCandles..];
+        var cycleHigh = cycle.Max(c => c.High);
+        var cycleLow = cycle.Min(c => c.Low);
         var range = cycleHigh - cycleLow;
 
         if (range <= 0m)
@@ -110,10 +118,38 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             return NoTrade(specification, candle, "PCM_SPREAD_TOO_WIDE");
         }
 
+        if (_options.MinimumRangeAtrMultiple is { } atrMultiple)
+        {
+            var atr = AverageTrueRange(history);
+            if (atr is null || range < atrMultiple * atr.Value)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_RANGE_BELOW_ATR_MULTIPLE");
+            }
+        }
+
+        // Neutral-zone direction (published PCM rule): the side is set by the
+        // most recent close before the cycle that closed outside it. A breakout
+        // against that side, or with no prior outside close, is not a signal.
+        var direction = 0;
+        if (_options.NeutralZone)
+        {
+            for (var i = history.Length - CycleCandles - 1; i >= 0; i--)
+            {
+                if (history[i].Close > cycleHigh) { direction = 1; break; }
+                if (history[i].Close < cycleLow) { direction = -1; break; }
+            }
+            if (direction == 0)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_NO_NEUTRAL_ZONE_DIRECTION");
+            }
+        }
+
         var projection = range * _options.TargetPercentOfRange / 100m;
         var mid = (cycleHigh + cycleLow) / 2m;
 
-        if (candle.Close > cycleHigh)
+        if (candle.Close > cycleHigh && direction >= 0)
         {
             var entry = quote.Ask;
             var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleLow;
@@ -126,7 +162,7 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             return Enter(specification, candle, TradeSide.Buy, entry, stop, target, cycleHigh, cycleLow);
         }
 
-        if (candle.Close < cycleLow)
+        if (candle.Close < cycleLow && direction <= 0)
         {
             var entry = quote.Bid;
             var stop = _options.StopMode == PcmStopMode.Mid ? mid : cycleHigh;
@@ -182,8 +218,24 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
     private void Remember(Candle candle)
     {
         _history.Enqueue(candle);
-        while (_history.Count > CycleCandles)
+        while (_history.Count > HistoryCapacity)
             _history.Dequeue();
+    }
+
+    private static decimal? AverageTrueRange(Candle[] history)
+    {
+        if (history.Length < AtrPeriod + 1)
+            return null;
+        var sum = 0m;
+        for (var i = history.Length - AtrPeriod; i < history.Length; i++)
+        {
+            var candle = history[i];
+            var previousClose = history[i - 1].Close;
+            sum += Math.Max(candle.High - candle.Low,
+                Math.Max(Math.Abs(candle.High - previousClose),
+                    Math.Abs(candle.Low - previousClose)));
+        }
+        return sum / AtrPeriod;
     }
 
     private static HistoricalBacktestEvent NoTrade(
