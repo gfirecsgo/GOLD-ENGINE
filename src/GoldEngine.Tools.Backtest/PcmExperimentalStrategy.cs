@@ -69,7 +69,7 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(quote);
         if (!_options.IsValid)
-            throw new ArgumentException("Invalid PCM experimental options.", nameof(options));
+            throw new ArgumentException("Invalid PCM experimental options.");
         if (!candle.IsValid)
             return NoTrade(specification, candle, "PCM_INVALID_CANDLE");
 

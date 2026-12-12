@@ -53,7 +53,7 @@ public sealed class PcmExperimentalStrategyTests
         Assert.Equal(TradeSide.Buy, intent.Side);
         Assert.Equal(101.52m, intent.EntryPrice);          // fills at Ask
         Assert.Equal(100m, intent.StopPrice);              // cycle middle (99 + 101) / 2
-        Assert.Equal(102.8m, intent.TargetPrice);          // 101 + 90% of the 2.00 range
+        Assert.Equal<decimal?>(102.8m, intent.TargetPrice);          // 101 + 90% of the 2.00 range
         Assert.Equal(Spec.MinimumVolume, intent.Volume);
         Assert.Equal(PcmExperimentalStrategy.RuleName, intent.StrategyRule);
     }
@@ -72,7 +72,7 @@ public sealed class PcmExperimentalStrategyTests
         Assert.Equal(TradeSide.Sell, intent.Side);
         Assert.Equal(98.5m, intent.EntryPrice);            // fills at Bid
         Assert.Equal(101m, intent.StopPrice);              // opposite side of the cycle
-        Assert.Equal(98m, intent.TargetPrice);             // 99 - 50% of the 2.00 range
+        Assert.Equal<decimal?>(98m, intent.TargetPrice);             // 99 - 50% of the 2.00 range
     }
 
     [Fact]
