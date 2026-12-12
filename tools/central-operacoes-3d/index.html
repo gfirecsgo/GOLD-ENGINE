@@ -20,7 +20,16 @@
 </head>
 <body>
 <div id="app"></div>
-<div class="hud"><h1>GOLD <span>ENGINE</span></h1><p>Central de Operações 3D<br>Prédio aberto por dentro: mesas, monitores, sofás, servidores, elevador e terraço com piscina.</p></div>
+<div class="hud"><h1>GOLD <span>ENGINE</span></h1><p>Central de Operações 3D<br>Prédio aberto por dentro: mesas, monitores, sofás, servidores, elevador e terraço com piscina.</p>
+<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+<button data-floor="5" style="cursor:pointer;border:1px solid #f5c542;background:#16244a;color:#fff;border-radius:999px;padding:6px 10px">Terraço</button>
+<button data-floor="4" style="cursor:pointer;border:1px solid #7ee2a0;background:#16244a;color:#fff;border-radius:999px;padding:6px 10px">Real</button>
+<button data-floor="3" style="cursor:pointer;border:1px solid #65b8ff;background:#16244a;color:#fff;border-radius:999px;padding:6px 10px">Observação</button>
+<button data-floor="2" style="cursor:pointer;border:1px solid #ffd166;background:#6b4d08;color:#fff;border-radius:999px;padding:6px 10px">Demo</button>
+<button data-floor="1" style="cursor:pointer;border:1px solid #65b8ff;background:#16244a;color:#fff;border-radius:999px;padding:6px 10px">Laboratório</button>
+<button data-floor="0" style="cursor:pointer;border:1px solid #65b8ff;background:#16244a;color:#fff;border-radius:999px;padding:6px 10px">Dados</button>
+<button id="tourBtn" style="cursor:pointer;border:0;background:#f5c542;color:#1a1200;font-weight:800;border-radius:999px;padding:6px 12px">▶ Tour pelo prédio</button>
+</div></div>
 <div class="card" id="card"><b>Gold Engine</b><div>XAUUSD · Fimathe PCM<br>Andar: Demo principal<br>MT5 · magic 7310001<br>Estado: aguardando status da demo</div></div>
 <div class="hint">Arrasta pra girar · scroll pra zoom · clica no robô dourado</div>
 
@@ -380,6 +389,52 @@ addEventListener('pointerdown',e=>{
   }
 });
 
+
+// ---- Name plates, ticker, camera tour (conceitos de escritórios 3D open source) ----
+const residentNames=['Dados','Analista','Observador','Reserva','Descanso','Testes'];
+residentBots.forEach((r,i)=>{
+  const plate=textSprite(residentNames[i]+' · aguardando',.4,'#cfe0ff');
+  plate.position.set(0,2.35,0); r.b.add(plate);
+});
+const goldPlate=textSprite('demo · sem resultado ainda',.42,'#7ee2a0');
+goldPlate.position.set(0,2.95,0); gold.add(goldPlate);
+
+// Ticker tape across the front of the demo floor
+function tickerTexture(){
+  const c=document.createElement('canvas'); c.width=2048; c.height=96;
+  const x=c.getContext('2d');
+  x.fillStyle='#050914'; x.fillRect(0,0,2048,96);
+  x.font='800 52px system-ui'; x.textBaseline='middle';
+  const items=[['XAUUSD','#ffd166'],['FIMATHE PCM · CICLO 4 VELAS','#35e08a'],['CONTA DEMO','#65b8ff'],['MAGIC 7310001','#ffffff'],['SÓ SOBE QUEM PASSA NO TESTE','#ff9ecb'],['LONDRES / NOVA IORQUE','#ffd166']];
+  let px=24;
+  items.forEach(([txt,col])=>{ x.fillStyle=col; x.fillText(txt,px,50); px+=x.measureText(txt).width+90; });
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.RepeatWrapping; tex.repeat.x=1.6;
+  return tex;
+}
+const tickerTex=tickerTexture();
+const ticker=new THREE.Mesh(new THREE.PlaneGeometry(W+.4,.52),new THREE.MeshBasicMaterial({map:tickerTex}));
+ticker.position.set(0,3*H+.28,D/2+.45); scene.add(ticker);
+box(W+.55,.62,.08,M.dark,0,3*H+.28,D/2+.38);
+
+// Camera tour + floor buttons
+let camGoal=null, tourOn=false, tourStep=0, tourTimer=0;
+const tourStops=[5,4,3,2,1,0].map(f=>({
+  pos:new THREE.Vector3(13.5,f*H+3.4,17.5),
+  tgt:new THREE.Vector3(0,f*H+1.25,0)
+}));
+function goFloor(f){
+  camGoal={pos:new THREE.Vector3(13.5,f*H+3.4,17.5),tgt:new THREE.Vector3(0,f*H+1.25,0)};
+}
+document.querySelectorAll('[data-floor]').forEach(btn=>{
+  btn.addEventListener('click',()=>{ tourOn=false; document.getElementById('tourBtn').textContent='▶ Tour pelo prédio'; goFloor(+btn.dataset.floor); });
+});
+document.getElementById('tourBtn').addEventListener('click',e=>{
+  tourOn=!tourOn; tourStep=0; tourTimer=0;
+  e.target.textContent=tourOn?'■ Parar tour':'▶ Tour pelo prédio';
+  if(tourOn) camGoal=tourStops[0];
+});
+
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
@@ -395,6 +450,19 @@ function animate(){
   cabin.position.y=1.15+(Math.sin(t*.3)*.5+.5)*(floors.length*H-2.3);
   serverLights.forEach((l,i)=>{l.material.emissiveIntensity=(Math.sin(t*4+i*1.3)>0)?2.4:.35;});
   stringLights.forEach((l,i)=>{l.material.emissiveIntensity=1.7+Math.sin(t*3+i)*.7;});
+  tickerTex.offset.x=(t*.045)%1;
+  if(tourOn){
+    tourTimer+=clock.getDelta ? 0 : 0;
+    if(camGoal && camera.position.distanceTo(camGoal.pos)<.45){
+      tourStep=(tourStep+1)%tourStops.length;
+      camGoal=tourStops[tourStep];
+    }
+  }
+  if(camGoal){
+    camera.position.lerp(camGoal.pos,.035);
+    controls.target.lerp(camGoal.tgt,.05);
+    if(!tourOn && camera.position.distanceTo(camGoal.pos)<.08) camGoal=null;
+  }
   controls.update(); renderer.render(scene,camera);
 }
 animate();
