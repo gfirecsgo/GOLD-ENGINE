@@ -182,7 +182,7 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             // middle, stop half a range beyond the broken level.
             var fadeEntry = quote.Bid;
             var fadeStop = cycleHigh + range / 2m;
-            if (mid >= fadeEntry || fadeStop <= fadeEntry)
+            if (mid >= fadeEntry || fadeStop <= quote.Ask)
             {
                 Remember(candle);
                 return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
@@ -194,7 +194,7 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
         {
             var fadeEntry = quote.Ask;
             var fadeStop = cycleLow - range / 2m;
-            if (mid <= fadeEntry || fadeStop >= fadeEntry)
+            if (mid <= fadeEntry || fadeStop >= quote.Bid)
             {
                 Remember(candle);
                 return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
