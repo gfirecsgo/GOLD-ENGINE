@@ -156,6 +156,11 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
         // Simplified costura: a fresh cycle must form after every entry, so the
         // same breakout can never be re-entered.
         _history.Clear();
+        // Cycle mid and projected target rarely land on the broker tick grid;
+        // align them conservatively (stop further, target nearer) so the
+        // intent is always placeable at the broker's tick size.
+        stop = AlignToTick(stop, specification.TickSize, roundUp: side == TradeSide.Sell);
+        target = AlignToTick(target, specification.TickSize, roundUp: side == TradeSide.Sell);
         var intent = new TradeIntent(
             specification.Symbol, side, entry, stop, target, specification.MinimumVolume,
             candle.Time, RuleName,
@@ -163,6 +168,15 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
             "Backtest only; not canonical Fimathe.");
         return new HistoricalBacktestEvent(
             specification.Symbol, candle.Time, DecisionStatus.Approved, "PCM_BREAKOUT_ENTRY", intent);
+    }
+
+    private static decimal AlignToTick(decimal price, decimal tickSize, bool roundUp)
+    {
+        if (tickSize <= 0m)
+            return price;
+        var ticks = price / tickSize;
+        var aligned = roundUp ? decimal.Ceiling(ticks) : decimal.Floor(ticks);
+        return aligned * tickSize;
     }
 
     private void Remember(Candle candle)
