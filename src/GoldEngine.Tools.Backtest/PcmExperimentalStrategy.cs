@@ -26,7 +26,8 @@ public sealed record PcmExperimentalOptions(
     bool NeutralZone = false,
     decimal? MinimumRangeAtrMultiple = null,
     int TrendEmaFast = 0,
-    int TrendEmaSlow = 0)
+    int TrendEmaSlow = 0,
+    bool Fade = false)
 {
     public bool IsValid =>
         (MinimumRange is null or > 0m) &&
@@ -174,6 +175,32 @@ public sealed class PcmExperimentalStrategy(PcmExperimentalOptions? options = nu
 
         var projection = range * _options.TargetPercentOfRange / 100m;
         var mid = (cycleHigh + cycleLow) / 2m;
+
+        if (_options.Fade && candle.Close > cycleHigh)
+        {
+            // Fade variant: sell the upside breakout back toward the cycle
+            // middle, stop half a range beyond the broken level.
+            var fadeEntry = quote.Bid;
+            var fadeStop = cycleHigh + range / 2m;
+            if (mid >= fadeEntry || fadeStop <= fadeEntry)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
+            }
+            return Enter(specification, candle, TradeSide.Sell, fadeEntry, fadeStop, mid, cycleHigh, cycleLow);
+        }
+
+        if (_options.Fade && candle.Close < cycleLow)
+        {
+            var fadeEntry = quote.Ask;
+            var fadeStop = cycleLow - range / 2m;
+            if (mid <= fadeEntry || fadeStop >= fadeEntry)
+            {
+                Remember(candle);
+                return NoTrade(specification, candle, "PCM_TARGET_ALREADY_PASSED");
+            }
+            return Enter(specification, candle, TradeSide.Buy, fadeEntry, fadeStop, mid, cycleHigh, cycleLow);
+        }
 
         if (candle.Close > cycleHigh && direction >= 0 && trend >= 0)
         {

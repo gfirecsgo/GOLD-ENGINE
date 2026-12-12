@@ -45,7 +45,7 @@ public static class BacktestArguments
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
-                 [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>]
+                 [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -81,7 +81,7 @@ public static class BacktestArguments
         "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow"
     };
 
-    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone" };
+    private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade" };
 
     private static readonly HashSet<string> QualityValues = new(StringComparer.Ordinal)
     {
@@ -171,11 +171,12 @@ public static class BacktestArguments
             pcm = new PcmExperimentalOptions(
                 pcmMinRange, pcmMaxRange, pcmMaxSpread,
                 pcmTargetPercent ?? 90m, stopMode,
-                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr, trendFast, trendSlow);
+                flags.Contains("--pcm-neutral-zone"), pcmMinRangeAtr, trendFast, trendSlow,
+                flags.Contains("--pcm-fade"));
             if (!pcm.IsValid)
                 return "PCM options are inconsistent: check range limits and --pcm-target-percent (above 0, at most 200).";
         }
-        else if (pcmOptionNames.Any(values.ContainsKey) || flags.Contains("--pcm-neutral-zone"))
+        else if (pcmOptionNames.Any(values.ContainsKey) || flags.Contains("--pcm-neutral-zone") || flags.Contains("--pcm-fade"))
         {
             return "PCM options apply only to --strategy pcm-experimental.";
         }
