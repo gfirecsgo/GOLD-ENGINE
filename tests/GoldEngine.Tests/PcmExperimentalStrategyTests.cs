@@ -59,6 +59,30 @@ public sealed class PcmExperimentalStrategyTests
     }
 
     [Fact]
+    public void StopAndTargetAlignToBrokerTickSize()
+    {
+        var strategy = new PcmExperimentalStrategy();
+        // Cycle 99.00-101.01: mid 100.005 and 90% target 102.819 are off the
+        // 0.01 tick grid and must align down for a buy.
+        var candles = new[]
+        {
+            Candle(0, 100m, 100.6m, 99.4m, 100.2m),
+            Candle(5, 100.2m, 101.01m, 99.8m, 100.8m),
+            Candle(10, 100.8m, 100.9m, 99m, 99.6m),
+            Candle(15, 99.6m, 100.4m, 99.5m, 100.1m)
+        };
+        foreach (var candle in candles)
+            strategy.Decide(candle, Spec, null, Quote(candle, candle.Close, candle.Close + 0.02m));
+
+        var breakout = Candle(20, 100.1m, 101.6m, 100.1m, 101.5m);
+        var decision = strategy.Decide(breakout, Spec, null, Quote(breakout, 101.5m, 101.52m));
+
+        var intent = Assert.IsType<TradeIntent>(decision.Intent);
+        Assert.Equal(100m, intent.StopPrice);
+        Assert.Equal<decimal?>(102.81m, intent.TargetPrice);
+    }
+
+    [Fact]
     public void CloseBelowCycleSellsWithOppositeStopWhenConfigured()
     {
         var strategy = new PcmExperimentalStrategy(
