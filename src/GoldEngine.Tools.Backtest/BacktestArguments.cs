@@ -9,7 +9,13 @@ public enum BacktestStrategyKind
     None,
 
     /// <summary>Mechanical entries that exercise fills, exits and accounting. Not a trading strategy.</summary>
-    PlumbingTest
+    PlumbingTest,
+
+    /// <summary>
+    /// Experimental four-candle PCM translation for backtest measurement only.
+    /// Not canonical Fimathe; never wired to order execution.
+    /// </summary>
+    PcmExperimental
 }
 
 public sealed record BacktestRunOptions(
@@ -24,7 +30,8 @@ public sealed record BacktestRunOptions(
     decimal CommissionPerLot,
     bool TickExits,
     string? TradesOutputPath,
-    bool Overwrite = false);
+    bool Overwrite = false,
+    PcmExperimentalOptions? Pcm = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -33,9 +40,11 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
+                 [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
+                 [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -45,9 +54,14 @@ public static class BacktestArguments
                    trades as JSON Lines (an existing file is kept unless --overwrite).
                    --tick-exits checks stop/target on every tick. Entries are labelled with
                    the candle open time but fill at the last tick before the candle close.
-                   Strategies: none (never trades) and plumbing-test (enters whenever flat,
+                   Strategies: none (never trades), plumbing-test (enters whenever flat,
                    alternating buy/sell, stop and target in ticks; a pipeline check only, not a
-                   trading strategy). Fimathe and Costurada are not available.
+                   trading strategy) and pcm-experimental (four-candle cycle breakout measured
+                   in backtest only; an explicit experimental translation, not canonical
+                   Fimathe, and never wired to order execution). Costurada is not available.
+                   PCM options apply only to pcm-experimental: range and spread limits are in
+                   price units, target defaults to 90% of the cycle range, stop defaults to
+                   the cycle middle.
           quality  Reports gaps, spreads wider than --max-spread and same-millisecond ticks.
                    Data is never changed.
           Simulation only: no MT5 connection, no orders, no credentials.
@@ -61,7 +75,8 @@ public static class BacktestArguments
     private static readonly HashSet<string> RunValues = new(StringComparer.Ordinal)
     {
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
-        "--slippage-ticks", "--commission-per-lot", "--trades-out"
+        "--slippage-ticks", "--commission-per-lot", "--trades-out",
+        "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite" };
@@ -88,7 +103,8 @@ public static class BacktestArguments
         {
             case "none": strategy = BacktestStrategyKind.None; break;
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
-            default: return "--strategy must be none or plumbing-test. Fimathe and Costurada are not available.";
+            case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
+            default: return "--strategy must be none, plumbing-test or pcm-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -104,6 +120,44 @@ public static class BacktestArguments
         else if (values.ContainsKey("--stop-ticks") || values.ContainsKey("--target-ticks"))
         {
             return "--stop-ticks and --target-ticks apply only to --strategy plumbing-test.";
+        }
+
+        PcmExperimentalOptions? pcm = null;
+        var pcmOptionNames = new[]
+            { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop" };
+        if (strategy == BacktestStrategyKind.PcmExperimental)
+        {
+            decimal? pcmMinRange = null;
+            decimal? pcmMaxRange = null;
+            decimal? pcmMaxSpread = null;
+            decimal? pcmTargetPercent = null;
+            error = ParseOptionalPositive(values, "--pcm-min-range", out pcmMinRange)
+                ?? ParseOptionalPositive(values, "--pcm-max-range", out pcmMaxRange)
+                ?? ParseOptionalNonNegative(values, "--pcm-max-spread", out pcmMaxSpread)
+                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent);
+            if (error is not null)
+                return error;
+
+            var stopMode = PcmStopMode.Mid;
+            if (values.TryGetValue("--pcm-stop", out var rawStop))
+            {
+                switch (rawStop)
+                {
+                    case "mid": stopMode = PcmStopMode.Mid; break;
+                    case "opposite": stopMode = PcmStopMode.Opposite; break;
+                    default: return "--pcm-stop must be mid or opposite.";
+                }
+            }
+
+            pcm = new PcmExperimentalOptions(
+                pcmMinRange, pcmMaxRange, pcmMaxSpread,
+                pcmTargetPercent ?? 90m, stopMode);
+            if (!pcm.IsValid)
+                return "PCM options are inconsistent: check range limits and --pcm-target-percent (above 0, at most 200).";
+        }
+        else if (pcmOptionNames.Any(values.ContainsKey))
+        {
+            return "PCM options apply only to --strategy pcm-experimental.";
         }
 
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
@@ -128,7 +182,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"));
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm);
         return null;
     }
 
@@ -209,6 +263,30 @@ public static class BacktestArguments
     {
         var missing = names.Where(name => !values.ContainsKey(name)).ToArray();
         return missing.Length == 0 ? null : $"Missing required option(s): {string.Join(", ", missing)}.";
+    }
+
+    private static string? ParseOptionalPositive(
+        Dictionary<string, string> values, string name, out decimal? value)
+    {
+        value = null;
+        if (!values.TryGetValue(name, out var raw))
+            return null;
+        var error = ParsePositiveDecimal(raw, name, out var parsed);
+        if (error is null)
+            value = parsed;
+        return error;
+    }
+
+    private static string? ParseOptionalNonNegative(
+        Dictionary<string, string> values, string name, out decimal? value)
+    {
+        value = null;
+        if (!values.TryGetValue(name, out var raw))
+            return null;
+        if (!decimal.TryParse(raw, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed) || parsed < 0m)
+            return $"{name} must be a non-negative number.";
+        value = parsed;
+        return null;
     }
 
     private static string? ParsePositiveInt(string raw, string name, out int value) =>
