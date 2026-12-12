@@ -26,6 +26,10 @@ jobs:
         run: python -m py_compile tools/mt5-readonly/mt5_readonly_worker.py
       - name: Test MT5 worker with fake MetaTrader5
         run: python -m unittest discover -s tools/mt5-readonly -p "test_*.py" -v
+      - name: Test demo order worker with fake MetaTrader5
+        run: |
+          python -m py_compile tools/mt5-demo-trade/mt5_demo_trade_worker.py
+          python -m unittest discover -s tools/mt5-demo-trade -p "test_*.py" -v
       - name: Restore
         run: dotnet restore GOLD-ENGINE.slnx
       - name: Build

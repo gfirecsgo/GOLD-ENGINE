@@ -54,6 +54,7 @@ No profitable performance is claimed. Strategy fidelity is incomplete until ambi
 - docs/FINANCIAL_BACKTEST_REPLAY.md: callback boundary between validated candle replay and financial accounting.
 - docs/HISTORICAL_REPLAY.md: CSV contract, quote-driven runner and simulated trade lifecycle.
 - docs/BACKTEST_CONSOLE.md: end-to-end flow from tick export to tick quality report and backtest run.
+- docs/DEMO_ORDERS.md: demo-account-only MT5 order worker, guard, executor and console; no strategy wired.
 - docs/NEXT_STEPS_PROMPT.md: handoff prompt with remaining work split by what needs only the repo, the user's MT5 terminal, or primary strategy sources.
 - docs/INTEGRATION_STATUS.md: what is integrated, what works, what is pending, and the open-PR map.
 
