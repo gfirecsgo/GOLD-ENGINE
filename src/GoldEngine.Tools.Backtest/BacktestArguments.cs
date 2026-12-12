@@ -127,10 +127,14 @@ public static class BacktestArguments
             { "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop" };
         if (strategy == BacktestStrategyKind.PcmExperimental)
         {
-            error = ParseOptionalPositive(values, "--pcm-min-range", out var pcmMinRange)
-                ?? ParseOptionalPositive(values, "--pcm-max-range", out var pcmMaxRange)
-                ?? ParseOptionalNonNegative(values, "--pcm-max-spread", out var pcmMaxSpread)
-                ?? ParseOptionalPositive(values, "--pcm-target-percent", out var pcmTargetPercent);
+            decimal? pcmMinRange = null;
+            decimal? pcmMaxRange = null;
+            decimal? pcmMaxSpread = null;
+            decimal? pcmTargetPercent = null;
+            error = ParseOptionalPositive(values, "--pcm-min-range", out pcmMinRange)
+                ?? ParseOptionalPositive(values, "--pcm-max-range", out pcmMaxRange)
+                ?? ParseOptionalNonNegative(values, "--pcm-max-spread", out pcmMaxSpread)
+                ?? ParseOptionalPositive(values, "--pcm-target-percent", out pcmTargetPercent);
             if (error is not null)
                 return error;
 
