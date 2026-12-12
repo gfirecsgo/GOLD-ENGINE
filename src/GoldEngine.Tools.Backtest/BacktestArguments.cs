@@ -15,7 +15,10 @@ public enum BacktestStrategyKind
     /// Experimental four-candle PCM translation for backtest measurement only.
     /// Not canonical Fimathe; never wired to order execution.
     /// </summary>
-    PcmExperimental
+    PcmExperimental,
+
+    /// <summary>Donchian breakout with EMA trend and ATR stop/target, backtest only.</summary>
+    DonchianExperimental
 }
 
 public sealed record BacktestRunOptions(
@@ -31,7 +34,8 @@ public sealed record BacktestRunOptions(
     bool TickExits,
     string? TradesOutputPath,
     bool Overwrite = false,
-    PcmExperimentalOptions? Pcm = null);
+    PcmExperimentalOptions? Pcm = null,
+    DonchianExperimentalOptions? Donchian = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -40,7 +44,7 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
@@ -78,7 +82,7 @@ public static class BacktestArguments
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
-        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow"
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade" };
@@ -106,7 +110,8 @@ public static class BacktestArguments
             case "none": strategy = BacktestStrategyKind.None; break;
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
-            default: return "--strategy must be none, plumbing-test or pcm-experimental. Costurada is not available.";
+            case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
+            default: return "--strategy must be none, plumbing-test, pcm-experimental or donchian-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -181,6 +186,20 @@ public static class BacktestArguments
             return "PCM options apply only to --strategy pcm-experimental.";
         }
 
+        DonchianExperimentalOptions? donchian = null;
+        if (strategy == BacktestStrategyKind.DonchianExperimental)
+        {
+            decimal? donMaxSpread = null;
+            error = ParseOptionalNonNegative(values, "--don-max-spread", out donMaxSpread);
+            if (error is not null)
+                return error;
+            donchian = new DonchianExperimentalOptions(MaximumSpread: donMaxSpread);
+        }
+        else if (values.ContainsKey("--don-max-spread"))
+        {
+            return "--don-max-spread applies only to --strategy donchian-experimental.";
+        }
+
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
         if (error is not null)
             return error;
@@ -203,7 +222,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian);
         return null;
     }
 
