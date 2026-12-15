@@ -132,6 +132,9 @@ public static class BacktestCommand
         var donchian = options.Strategy == BacktestStrategyKind.DonchianExperimental
             ? new DonchianExperimentalStrategy(options.Donchian)
             : null;
+        var h1m1 = options.Strategy == BacktestStrategyKind.H1m1CaExperimental
+            ? new H1m1CaExperimentalStrategy(options.H1m1)
+            : null;
         ValueTask<HistoricalBacktestEvent> Decide(
             Candle candle, InstrumentSpecification spec, PositionState? open, CancellationToken token)
         {
@@ -141,6 +144,7 @@ public static class BacktestCommand
                 plumbing is not null ? plumbing.Decide(candle, spec, open, lastQuote!)
                 : pcm is not null ? pcm.Decide(candle, spec, open, lastQuote!)
                 : donchian is not null ? donchian.Decide(candle, spec, open, lastQuote!)
+                : h1m1 is not null ? h1m1.Decide(candle, spec, open, lastQuote!)
                 : PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE"));
         }
 
@@ -191,6 +195,9 @@ public static class BacktestCommand
         if (options.Strategy == BacktestStrategyKind.PcmExperimental)
             await output.WriteLineAsync("pcm-experimental is an experimental backtest translation, not canonical Fimathe; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
                 .ConfigureAwait(false);
+        if (options.Strategy == BacktestStrategyKind.H1m1CaExperimental)
+            await output.WriteLineAsync("h1m1-ca-experimental is an experimental backtest reconstruction from observable settings, not the original robot; recovery ceilings are finite by design and it is not wired to order execution.")
+                .ConfigureAwait(false);
         if (options.Strategy == BacktestStrategyKind.DonchianExperimental)
             await output.WriteLineAsync("donchian-experimental is a backtest measurement only; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
                 .ConfigureAwait(false);
@@ -203,6 +210,7 @@ public static class BacktestCommand
         BacktestStrategyKind.PlumbingTest => "plumbing-test",
         BacktestStrategyKind.PcmExperimental => "pcm-experimental",
         BacktestStrategyKind.DonchianExperimental => "donchian-experimental",
+        BacktestStrategyKind.H1m1CaExperimental => "h1m1-ca-experimental",
         _ => "none"
     };
 

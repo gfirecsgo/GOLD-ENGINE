@@ -18,7 +18,13 @@ public enum BacktestStrategyKind
     PcmExperimental,
 
     /// <summary>Donchian breakout with EMA trend and ATR stop/target, backtest only.</summary>
-    DonchianExperimental
+    DonchianExperimental,
+
+    /// <summary>
+    /// Experimental H1M1-style 4-hour channel reconstruction, backtest only.
+    /// Not the original robot; never wired to order execution.
+    /// </summary>
+    H1m1CaExperimental
 }
 
 public sealed record BacktestRunOptions(
@@ -35,7 +41,8 @@ public sealed record BacktestRunOptions(
     string? TradesOutputPath,
     bool Overwrite = false,
     PcmExperimentalOptions? Pcm = null,
-    DonchianExperimentalOptions? Donchian = null);
+    DonchianExperimentalOptions? Donchian = null,
+    H1m1CaExperimentalOptions? H1m1 = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -44,12 +51,14 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental>
-                 [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental|h1m1-ca-experimental>
+                 [--timeframe <M1|M2|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
                  [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
+                 [--h1m1-max-spread <price>] [--h1m1-max-recovery-levels <n>]
+                 [--h1m1-max-volume <lots>] [--h1m1-max-cumulative-loss <amount>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -82,7 +91,9 @@ public static class BacktestArguments
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
-        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread"
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread",
+        "--h1m1-max-spread", "--h1m1-max-recovery-levels", "--h1m1-max-volume",
+        "--h1m1-max-cumulative-loss"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade" };
@@ -102,7 +113,7 @@ public static class BacktestArguments
 
         var timeframeName = values.GetValueOrDefault("--timeframe", DefaultTimeframe);
         if (!TickCandleAggregator.TryParseTimeframe(timeframeName, out var timeframe))
-            return "--timeframe must be M1, M5, M15, M30 or H1.";
+            return "--timeframe must be M1, M2, M5, M15, M30 or H1.";
 
         BacktestStrategyKind strategy;
         switch (values["--strategy"])
@@ -111,7 +122,8 @@ public static class BacktestArguments
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
             case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
-            default: return "--strategy must be none, plumbing-test, pcm-experimental or donchian-experimental. Costurada is not available.";
+            case "h1m1-ca-experimental": strategy = BacktestStrategyKind.H1m1CaExperimental; break;
+            default: return "--strategy must be none, plumbing-test, pcm-experimental, donchian-experimental or h1m1-ca-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -200,6 +212,36 @@ public static class BacktestArguments
             return "--don-max-spread applies only to --strategy donchian-experimental.";
         }
 
+        H1m1CaExperimentalOptions? h1m1 = null;
+        var h1m1OptionNames = new[]
+            { "--h1m1-max-spread", "--h1m1-max-recovery-levels", "--h1m1-max-volume", "--h1m1-max-cumulative-loss" };
+        if (strategy == BacktestStrategyKind.H1m1CaExperimental)
+        {
+            decimal? h1m1MaxSpread = null;
+            decimal? h1m1MaxVolume = null;
+            decimal? h1m1MaxLoss = null;
+            var h1m1Levels = 3;
+            error = ParseOptionalNonNegative(values, "--h1m1-max-spread", out h1m1MaxSpread)
+                ?? ParseOptionalPositive(values, "--h1m1-max-volume", out h1m1MaxVolume)
+                ?? ParseOptionalPositive(values, "--h1m1-max-cumulative-loss", out h1m1MaxLoss);
+            if (error is null && values.TryGetValue("--h1m1-max-recovery-levels", out var rawLevels))
+                error = ParseNonNegativeInt(rawLevels, "--h1m1-max-recovery-levels", out h1m1Levels);
+            if (error is not null)
+                return error;
+            h1m1 = new H1m1CaExperimentalOptions(
+                MaximumTakeProfitsPerDay: 3,
+                MaximumRecoveryLevels: h1m1Levels,
+                MaximumVolume: h1m1MaxVolume ?? 0.08m,
+                MaximumCumulativeLoss: h1m1MaxLoss ?? 100m,
+                MaximumSpread: h1m1MaxSpread);
+            if (!h1m1.IsValid)
+                return "H1M1 options are inconsistent: ceilings must be finite and positive (recovery levels 0-10); there is no unlimited setting.";
+        }
+        else if (h1m1OptionNames.Any(values.ContainsKey))
+        {
+            return "H1M1 options apply only to --strategy h1m1-ca-experimental.";
+        }
+
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
         if (error is not null)
             return error;
@@ -222,7 +264,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian, h1m1);
         return null;
     }
 
