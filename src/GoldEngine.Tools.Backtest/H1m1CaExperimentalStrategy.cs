@@ -242,7 +242,7 @@ public sealed class H1m1CaExperimentalStrategy(H1m1CaExperimentalOptions? option
         }
 
         stop = AlignToTick(stop, specification.TickSize, roundUp: side == TradeSide.Sell);
-        target = AlignToTick(target, specification.TickSize, roundUp: side == TradeSide.Sell);
+        target = AlignToTick(target, specification.TickSize, roundUp: false);
         if ((side == TradeSide.Buy && (stop >= entry || target <= entry)) ||
             (side == TradeSide.Sell && (stop <= entry || target >= entry)))
         {
