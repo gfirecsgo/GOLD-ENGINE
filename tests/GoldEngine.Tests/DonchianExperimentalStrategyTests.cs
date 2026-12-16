@@ -30,13 +30,17 @@ public sealed class DonchianExperimentalStrategyTests
     {
         var strategy = new DonchianExperimentalStrategy(
             new DonchianExperimentalOptions(ChannelCandles: 5, EmaFast: 2, EmaSlow: 3));
-        // Sixteen rising candles satisfy channel, ATR and EMA warmup.
+        // Sixteen gently rising candles satisfy channel, ATR and EMA warmup
+        // without breaking the channel: a 1.0 step per candle already breaks
+        // out during warmup, Enter clears the history, and the candle below
+        // would land back in warmup instead of testing the breakout.
         for (var i = 0; i < 16; i++)
         {
-            var candle = Candle(i * 5, 100m + i);
-            strategy.Decide(candle, Spec, null, Quote(candle));
+            var candle = Candle(i * 5, 100m + 0.1m * i);
+            var warmup = strategy.Decide(candle, Spec, null, Quote(candle));
+            Assert.Equal(DecisionStatus.NoTrade, warmup.Status);
         }
-        var breakout = Candle(80, 118m);
+        var breakout = Candle(80, 103m);
         var decision = strategy.Decide(breakout, Spec, null, Quote(breakout));
 
         Assert.Equal(DecisionStatus.Approved, decision.Status);
