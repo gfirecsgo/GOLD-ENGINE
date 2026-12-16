@@ -12,22 +12,23 @@ public enum BacktestStrategyKind
     PlumbingTest,
 
     /// <summary>
+    /// Experimental Heikin Ashi higher-timeframe flip with RSI/ATR/ADX filters,
+    /// backtest only. Translation of a public video recipe; not the original EA.
+    /// </summary>
+    IquankHaExperimental,
+
+    /// <summary>
     /// Experimental four-candle PCM translation for backtest measurement only.
     /// Not canonical Fimathe; never wired to order execution.
     /// </summary>
     PcmExperimental,
 
     /// <summary>Donchian breakout with EMA trend and ATR stop/target, backtest only.</summary>
-    DonchianExperimental,
-
-    /// <summary>
-    /// Experimental Heikin Ashi higher-timeframe flip with RSI/ATR/ADX filters,
-    /// backtest only. Translation of a public video recipe; not the original EA.
-    /// </summary>
-    IquankHaExperimental
+    DonchianExperimental
 }
 
 public sealed record BacktestRunOptions(
+    IquankHaExperimentalOptions? Iquank,
     string TicksPath,
     string SpecPath,
     string TimeframeName,
@@ -41,8 +42,7 @@ public sealed record BacktestRunOptions(
     string? TradesOutputPath,
     bool Overwrite = false,
     PcmExperimentalOptions? Pcm = null,
-    DonchianExperimentalOptions? Donchian = null,
-    IquankHaExperimentalOptions? Iquank = null);
+    DonchianExperimentalOptions? Donchian = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -51,18 +51,19 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental|iquank-ha-experimental>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
                  [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
+          GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
+                 [--gap-seconds <n>] [--list <n>]
+                 [--strategy iquank-ha-experimental]
                  [--iquank-htf-multiple <n>] [--iquank-rsi-period <n>] [--iquank-atr-period <n>]
                  [--iquank-adx-period <n>] [--iquank-adx-min <n>] [--iquank-rsi-min <n>] [--iquank-rsi-max <n>]
                  [--iquank-stop-atr <multiple>] [--iquank-target-atr <multiple>]
                  [--iquank-max-spread <price>] [--iquank-london-ny]
-          GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
-                 [--gap-seconds <n>] [--list <n>]
 
           run      Builds Bid candles from the tick file (default M5), quotes each candle with the
                    last tick before its close, and simulates one position at a time with explicit
@@ -90,13 +91,13 @@ public static class BacktestArguments
 
     private static readonly HashSet<string> RunValues = new(StringComparer.Ordinal)
     {
+        "--iquank-htf-multiple", "--iquank-rsi-period", "--iquank-atr-period", "--iquank-adx-period",
+        "--iquank-adx-min", "--iquank-rsi-min", "--iquank-rsi-max", "--iquank-stop-atr",
+        "--iquank-target-atr", "--iquank-max-spread",
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
-        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread",
-        "--iquank-htf-multiple", "--iquank-rsi-period", "--iquank-atr-period", "--iquank-adx-period",
-        "--iquank-adx-min", "--iquank-rsi-min", "--iquank-rsi-max", "--iquank-stop-atr",
-        "--iquank-target-atr", "--iquank-max-spread"
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade", "--iquank-london-ny" };
@@ -123,10 +124,10 @@ public static class BacktestArguments
         {
             case "none": strategy = BacktestStrategyKind.None; break;
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
+            case "iquank-ha-experimental": strategy = BacktestStrategyKind.IquankHaExperimental; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
             case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
-            case "iquank-ha-experimental": strategy = BacktestStrategyKind.IquankHaExperimental; break;
-            default: return "--strategy must be none, plumbing-test, pcm-experimental, donchian-experimental or iquank-ha-experimental. Costurada is not available.";
+            default: return "--strategy must be none, plumbing-test, pcm-experimental or donchian-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -142,6 +143,66 @@ public static class BacktestArguments
         else if (values.ContainsKey("--stop-ticks") || values.ContainsKey("--target-ticks"))
         {
             return "--stop-ticks and --target-ticks apply only to --strategy plumbing-test.";
+        }
+
+        IquankHaExperimentalOptions? iquank = null;
+        var iquankOptionNames = new[]
+        {
+            "--iquank-htf-multiple", "--iquank-rsi-period", "--iquank-atr-period", "--iquank-adx-period",
+            "--iquank-adx-min", "--iquank-rsi-min", "--iquank-rsi-max", "--iquank-stop-atr",
+            "--iquank-target-atr", "--iquank-max-spread"
+        };
+        if (strategy == BacktestStrategyKind.IquankHaExperimental)
+        {
+            var defaults = new IquankHaExperimentalOptions();
+            var htfMultiple = defaults.HtfMultiple;
+            var rsiPeriod = defaults.RsiPeriod;
+            var atrPeriod = defaults.AtrPeriod;
+            var adxPeriod = defaults.AdxPeriod;
+            decimal? adxMin = null;
+            decimal? rsiMin = null;
+            decimal? rsiMax = null;
+            decimal? stopAtr = null;
+            decimal? targetAtr = null;
+            decimal? iquankMaxSpread = null;
+            int? parsedHtf = null;
+            int? parsedRsi = null;
+            int? parsedAtr = null;
+            int? parsedAdx = null;
+            error = ParseOptionalPositiveInt(values, "--iquank-htf-multiple", out parsedHtf)
+                ?? ParseOptionalPositiveInt(values, "--iquank-rsi-period", out parsedRsi)
+                ?? ParseOptionalPositiveInt(values, "--iquank-atr-period", out parsedAtr)
+                ?? ParseOptionalPositiveInt(values, "--iquank-adx-period", out parsedAdx)
+                ?? ParseOptionalNonNegative(values, "--iquank-adx-min", out adxMin)
+                ?? ParseOptionalNonNegative(values, "--iquank-rsi-min", out rsiMin)
+                ?? ParseOptionalNonNegative(values, "--iquank-rsi-max", out rsiMax)
+                ?? ParseOptionalPositive(values, "--iquank-stop-atr", out stopAtr)
+                ?? ParseOptionalPositive(values, "--iquank-target-atr", out targetAtr)
+                ?? ParseOptionalNonNegative(values, "--iquank-max-spread", out iquankMaxSpread);
+            if (error is not null)
+                return error;
+            if (parsedHtf is { } htf) htfMultiple = htf;
+            if (parsedRsi is { } rsi) rsiPeriod = rsi;
+            if (parsedAtr is { } atr) atrPeriod = atr;
+            if (parsedAdx is { } adx) adxPeriod = adx;
+            iquank = new IquankHaExperimentalOptions(
+                HtfMultiple: htfMultiple,
+                RsiPeriod: rsiPeriod,
+                AtrPeriod: atrPeriod,
+                AdxPeriod: adxPeriod,
+                AdxMinimum: adxMin ?? defaults.AdxMinimum,
+                RsiMinimum: rsiMin ?? defaults.RsiMinimum,
+                RsiMaximum: rsiMax ?? defaults.RsiMaximum,
+                StopAtrMultiple: stopAtr ?? defaults.StopAtrMultiple,
+                TargetAtrMultiple: targetAtr ?? defaults.TargetAtrMultiple,
+                LondonNewYorkOnly: flags.Contains("--iquank-london-ny"),
+                MaximumSpread: iquankMaxSpread);
+            if (!iquank.IsValid)
+                return "IQUANK options are inconsistent: periods above 1, ADX minimum 0-100, RSI minimum below 50 and maximum above 50.";
+        }
+        else if (iquankOptionNames.Any(values.ContainsKey) || flags.Contains("--iquank-london-ny"))
+        {
+            return "IQUANK options apply only to --strategy iquank-ha-experimental.";
         }
 
         PcmExperimentalOptions? pcm = null;
@@ -215,66 +276,6 @@ public static class BacktestArguments
             return "--don-max-spread applies only to --strategy donchian-experimental.";
         }
 
-        IquankHaExperimentalOptions? iquank = null;
-        var iquankOptionNames = new[]
-        {
-            "--iquank-htf-multiple", "--iquank-rsi-period", "--iquank-atr-period", "--iquank-adx-period",
-            "--iquank-adx-min", "--iquank-rsi-min", "--iquank-rsi-max", "--iquank-stop-atr",
-            "--iquank-target-atr", "--iquank-max-spread"
-        };
-        if (strategy == BacktestStrategyKind.IquankHaExperimental)
-        {
-            var defaults = new IquankHaExperimentalOptions();
-            var htfMultiple = defaults.HtfMultiple;
-            var rsiPeriod = defaults.RsiPeriod;
-            var atrPeriod = defaults.AtrPeriod;
-            var adxPeriod = defaults.AdxPeriod;
-            decimal? adxMin = null;
-            decimal? rsiMin = null;
-            decimal? rsiMax = null;
-            decimal? stopAtr = null;
-            decimal? targetAtr = null;
-            decimal? iquankMaxSpread = null;
-            int? parsedHtf = null;
-            int? parsedRsi = null;
-            int? parsedAtr = null;
-            int? parsedAdx = null;
-            error = ParseOptionalPositiveInt(values, "--iquank-htf-multiple", out parsedHtf)
-                ?? ParseOptionalPositiveInt(values, "--iquank-rsi-period", out parsedRsi)
-                ?? ParseOptionalPositiveInt(values, "--iquank-atr-period", out parsedAtr)
-                ?? ParseOptionalPositiveInt(values, "--iquank-adx-period", out parsedAdx)
-                ?? ParseOptionalNonNegative(values, "--iquank-adx-min", out adxMin)
-                ?? ParseOptionalNonNegative(values, "--iquank-rsi-min", out rsiMin)
-                ?? ParseOptionalNonNegative(values, "--iquank-rsi-max", out rsiMax)
-                ?? ParseOptionalPositive(values, "--iquank-stop-atr", out stopAtr)
-                ?? ParseOptionalPositive(values, "--iquank-target-atr", out targetAtr)
-                ?? ParseOptionalNonNegative(values, "--iquank-max-spread", out iquankMaxSpread);
-            if (error is not null)
-                return error;
-            if (parsedHtf is { } htf) htfMultiple = htf;
-            if (parsedRsi is { } rsi) rsiPeriod = rsi;
-            if (parsedAtr is { } atr) atrPeriod = atr;
-            if (parsedAdx is { } adx) adxPeriod = adx;
-            iquank = new IquankHaExperimentalOptions(
-                HtfMultiple: htfMultiple,
-                RsiPeriod: rsiPeriod,
-                AtrPeriod: atrPeriod,
-                AdxPeriod: adxPeriod,
-                AdxMinimum: adxMin ?? defaults.AdxMinimum,
-                RsiMinimum: rsiMin ?? defaults.RsiMinimum,
-                RsiMaximum: rsiMax ?? defaults.RsiMaximum,
-                StopAtrMultiple: stopAtr ?? defaults.StopAtrMultiple,
-                TargetAtrMultiple: targetAtr ?? defaults.TargetAtrMultiple,
-                LondonNewYorkOnly: flags.Contains("--iquank-london-ny"),
-                MaximumSpread: iquankMaxSpread);
-            if (!iquank.IsValid)
-                return "IQUANK options are inconsistent: periods above 1, ADX minimum 0-100, RSI minimum below 50 and maximum above 50.";
-        }
-        else if (iquankOptionNames.Any(values.ContainsKey) || flags.Contains("--iquank-london-ny"))
-        {
-            return "IQUANK options apply only to --strategy iquank-ha-experimental.";
-        }
-
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
         if (error is not null)
             return error;
@@ -295,9 +296,9 @@ public static class BacktestArguments
         }
 
         options = new BacktestRunOptions(
-            values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
+            iquank, values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian, iquank);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian);
         return null;
     }
 
@@ -441,3 +442,4 @@ public static class BacktestArguments
             : $"{name} must be a number of 0 or more (use . as the decimal separator).";
     }
 }
+
