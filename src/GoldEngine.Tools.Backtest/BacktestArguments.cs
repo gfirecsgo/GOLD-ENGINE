@@ -18,7 +18,13 @@ public enum BacktestStrategyKind
     PcmExperimental,
 
     /// <summary>Donchian breakout with EMA trend and ATR stop/target, backtest only.</summary>
-    DonchianExperimental
+    DonchianExperimental,
+
+    /// <summary>
+    /// Audited BAKOME rule reconstruction: H4 EMA200 side inside the 08-09h and
+    /// 15-16h server-time windows, 2x ATR stop, 3x ATR target. Backtest only.
+    /// </summary>
+    Ema200KillzoneExperimental
 }
 
 public sealed record BacktestRunOptions(
@@ -35,7 +41,8 @@ public sealed record BacktestRunOptions(
     string? TradesOutputPath,
     bool Overwrite = false,
     PcmExperimentalOptions? Pcm = null,
-    DonchianExperimentalOptions? Donchian = null);
+    DonchianExperimentalOptions? Donchian = null,
+    Ema200KillzoneExperimentalOptions? Ema200Killzone = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
 
@@ -44,12 +51,15 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental|ema200-killzone-experimental>
                  [--timeframe <M1|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
                  [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
+                 [--don-max-spread <price>]
+                 [--ema200-max-spread <price>] [--ema200-max-trades-per-day <n>]
+                 [--ema200-window1-hour <0-23>] [--ema200-window2-hour <0-23>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
                  [--gap-seconds <n>] [--list <n>]
 
@@ -82,7 +92,8 @@ public static class BacktestArguments
         "--ticks", "--spec", "--strategy", "--timeframe", "--stop-ticks", "--target-ticks",
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
-        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread"
+        "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread",
+        "--ema200-max-spread", "--ema200-max-trades-per-day", "--ema200-window1-hour", "--ema200-window2-hour"
     };
 
     private static readonly HashSet<string> RunFlags = new(StringComparer.Ordinal) { "--tick-exits", "--overwrite", "--pcm-neutral-zone", "--pcm-fade" };
@@ -111,7 +122,8 @@ public static class BacktestArguments
             case "plumbing-test": strategy = BacktestStrategyKind.PlumbingTest; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
             case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
-            default: return "--strategy must be none, plumbing-test, pcm-experimental or donchian-experimental. Costurada is not available.";
+            case "ema200-killzone-experimental": strategy = BacktestStrategyKind.Ema200KillzoneExperimental; break;
+            default: return "--strategy must be none, plumbing-test, pcm-experimental, donchian-experimental or ema200-killzone-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -200,6 +212,49 @@ public static class BacktestArguments
             return "--don-max-spread applies only to --strategy donchian-experimental.";
         }
 
+        Ema200KillzoneExperimentalOptions? ema200 = null;
+        var ema200OptionNames = new[]
+            { "--ema200-max-spread", "--ema200-max-trades-per-day", "--ema200-window1-hour", "--ema200-window2-hour" };
+        if (strategy == BacktestStrategyKind.Ema200KillzoneExperimental)
+        {
+            decimal? ema200MaxSpread = null;
+            error = ParseOptionalNonNegative(values, "--ema200-max-spread", out ema200MaxSpread);
+            if (error is not null)
+                return error;
+            var maxTradesPerDay = 10;
+            if (values.TryGetValue("--ema200-max-trades-per-day", out var rawMaxTrades))
+            {
+                error = ParsePositiveInt(rawMaxTrades, "--ema200-max-trades-per-day", out maxTradesPerDay);
+                if (error is not null)
+                    return error;
+            }
+            var window1Hour = 8;
+            if (values.TryGetValue("--ema200-window1-hour", out var rawWindow1))
+            {
+                error = ParseNonNegativeInt(rawWindow1, "--ema200-window1-hour", out window1Hour);
+                if (error is not null)
+                    return error;
+            }
+            var window2Hour = 15;
+            if (values.TryGetValue("--ema200-window2-hour", out var rawWindow2))
+            {
+                error = ParseNonNegativeInt(rawWindow2, "--ema200-window2-hour", out window2Hour);
+                if (error is not null)
+                    return error;
+            }
+            ema200 = new Ema200KillzoneExperimentalOptions(
+                FirstWindowStartHour: window1Hour,
+                SecondWindowStartHour: window2Hour,
+                MaxTradesPerDay: maxTradesPerDay,
+                MaximumSpread: ema200MaxSpread);
+            if (!ema200.IsValid)
+                return "EMA200 killzone options are inconsistent: window hours must be 0-23.";
+        }
+        else if (ema200OptionNames.Any(values.ContainsKey))
+        {
+            return "EMA200 killzone options apply only to --strategy ema200-killzone-experimental.";
+        }
+
         error = ParseNonNegative(values, "--slippage-ticks", out var slippage);
         if (error is not null)
             return error;
@@ -222,7 +277,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian, ema200);
         return null;
     }
 
