@@ -129,6 +129,9 @@ public static class BacktestCommand
         var pcm = options.Strategy == BacktestStrategyKind.PcmExperimental
             ? new PcmExperimentalStrategy(options.Pcm)
             : null;
+        var iquank = options.Strategy == BacktestStrategyKind.IquankHaExperimental
+            ? new IquankHaExperimentalStrategy(options.Iquank)
+            : null;
         var donchian = options.Strategy == BacktestStrategyKind.DonchianExperimental
             ? new DonchianExperimentalStrategy(options.Donchian)
             : null;
@@ -143,6 +146,7 @@ public static class BacktestCommand
             return ValueTask.FromResult(
                 plumbing is not null ? plumbing.Decide(candle, spec, open, lastQuote!)
                 : pcm is not null ? pcm.Decide(candle, spec, open, lastQuote!)
+                : iquank is not null ? iquank.Decide(candle, spec, open, lastQuote!)
                 : donchian is not null ? donchian.Decide(candle, spec, open, lastQuote!)
                 : h1m1 is not null ? h1m1.Decide(candle, spec, open, lastQuote!)
                 : PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE"));
@@ -192,6 +196,9 @@ public static class BacktestCommand
         if (options.Strategy == BacktestStrategyKind.PlumbingTest)
             await output.WriteLineAsync("plumbing-test is a pipeline check, not a trading strategy; its results say nothing about profitability.")
                 .ConfigureAwait(false);
+        if (options.Strategy == BacktestStrategyKind.IquankHaExperimental)
+            await output.WriteLineAsync("iquank-ha-experimental is an experimental backtest translation of a public video recipe, not the original EA; partial exits are simplified to a single 2.5x ATR target and it is not wired to order execution.")
+                .ConfigureAwait(false);
         if (options.Strategy == BacktestStrategyKind.PcmExperimental)
             await output.WriteLineAsync("pcm-experimental is an experimental backtest translation, not canonical Fimathe; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
                 .ConfigureAwait(false);
@@ -209,6 +216,7 @@ public static class BacktestCommand
     {
         BacktestStrategyKind.PlumbingTest => "plumbing-test",
         BacktestStrategyKind.PcmExperimental => "pcm-experimental",
+        BacktestStrategyKind.IquankHaExperimental => "iquank-ha-experimental",
         BacktestStrategyKind.DonchianExperimental => "donchian-experimental",
         BacktestStrategyKind.H1m1CaExperimental => "h1m1-ca-experimental",
         _ => "none"
