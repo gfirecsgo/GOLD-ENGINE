@@ -15,13 +15,14 @@ public static class TickCandleAggregator
         new Dictionary<string, TimeSpan>(StringComparer.Ordinal)
         {
             ["M1"] = TimeSpan.FromMinutes(1),
+            ["M2"] = TimeSpan.FromMinutes(2),
             ["M5"] = TimeSpan.FromMinutes(5),
             ["M15"] = TimeSpan.FromMinutes(15),
             ["M30"] = TimeSpan.FromMinutes(30),
             ["H1"] = TimeSpan.FromHours(1),
         };
 
-    /// <summary>Parses M1, M5, M15, M30 or H1 (exact case).</summary>
+    /// <summary>Parses M1, M2, M5, M15, M30 or H1 (exact case).</summary>
     public static bool TryParseTimeframe(string? name, out TimeSpan duration)
     {
         duration = default;
@@ -37,7 +38,7 @@ public static class TickCandleAggregator
         ArgumentNullException.ThrowIfNull(ticks);
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         if (!Timeframes.Values.Contains(timeframe))
-            throw new ArgumentOutOfRangeException(nameof(timeframe), "Supported timeframes are M1, M5, M15, M30 and H1.");
+            throw new ArgumentOutOfRangeException(nameof(timeframe), "Supported timeframes are M1, M2, M5, M15, M30 and H1.");
 
         return AggregateCoreAsync(ticks, symbol, timeframe, cancellationToken);
     }
