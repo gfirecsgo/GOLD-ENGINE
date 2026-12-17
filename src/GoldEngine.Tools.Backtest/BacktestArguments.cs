@@ -341,6 +341,8 @@ public static class BacktestArguments
         else if (ema200OptionNames.Any(values.ContainsKey))
         {
             return "EMA200 killzone options apply only to --strategy ema200-killzone-experimental.";
+        }
+
         H1m1CaExperimentalOptions? h1m1 = null;
         var h1m1OptionNames = new[]
             { "--h1m1-max-spread", "--h1m1-max-recovery-levels", "--h1m1-max-volume", "--h1m1-max-cumulative-loss" };
