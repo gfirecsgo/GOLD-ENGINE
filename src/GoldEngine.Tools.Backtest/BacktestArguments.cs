@@ -27,6 +27,12 @@ public enum BacktestStrategyKind
     DonchianExperimental,
 
     /// <summary>
+    /// Audited BAKOME rule reconstruction: H4 EMA200 side inside the 08-09h and
+    /// 15-16h server-time windows, 2x ATR stop, 3x ATR target. Backtest only.
+    /// </summary>
+    Ema200KillzoneExperimental,
+
+    /// <summary>
     /// Experimental H1M1-style 4-hour channel reconstruction, backtest only.
     /// Not the original robot; never wired to order execution.
     /// </summary>
@@ -49,6 +55,7 @@ public sealed record BacktestRunOptions(
     bool Overwrite = false,
     PcmExperimentalOptions? Pcm = null,
     DonchianExperimentalOptions? Donchian = null,
+    Ema200KillzoneExperimentalOptions? Ema200Killzone = null,
     H1m1CaExperimentalOptions? H1m1 = null);
 
 public sealed record TickQualityCommandOptions(string TicksPath, string Symbol, TickQualityOptions Thresholds);
@@ -58,12 +65,15 @@ public static class BacktestArguments
 {
     public const string Usage = """
         Usage:
-          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental|h1m1-ca-experimental>
+          GoldEngine.Tools.Backtest run --ticks <ticks.csv> --spec <spec.json> --strategy <none|plumbing-test|pcm-experimental|donchian-experimental|h1m1-ca-experimental|ema200-killzone-experimental>
                  [--timeframe <M1|M2|M5|M15|M30|H1>] [--stop-ticks <n> --target-ticks <n>]
                  [--slippage-ticks <n>] [--commission-per-lot <x>] [--tick-exits] [--trades-out <trades.jsonl> [--overwrite]]
                  [--pcm-min-range <price>] [--pcm-max-range <price>] [--pcm-max-spread <price>]
                  [--pcm-target-percent <n>] [--pcm-stop <mid|opposite>] [--pcm-neutral-zone]
                  [--pcm-min-range-atr <multiple>] [--pcm-trend-ema-fast <n> --pcm-trend-ema-slow <n>] [--pcm-fade]
+                 [--don-max-spread <price>]
+                 [--ema200-max-spread <price>] [--ema200-max-trades-per-day <n>]
+                 [--ema200-window1-hour <0-23>] [--ema200-window2-hour <0-23>]
                  [--h1m1-max-spread <price>] [--h1m1-max-recovery-levels <n>]
                  [--h1m1-max-volume <lots>] [--h1m1-max-cumulative-loss <amount>]
           GoldEngine.Tools.Backtest quality --ticks <ticks.csv> --symbol <name> --max-spread <price>
@@ -107,6 +117,7 @@ public static class BacktestArguments
         "--slippage-ticks", "--commission-per-lot", "--trades-out",
         "--pcm-min-range", "--pcm-max-range", "--pcm-max-spread", "--pcm-target-percent", "--pcm-stop",
         "--pcm-min-range-atr", "--pcm-trend-ema-fast", "--pcm-trend-ema-slow", "--don-max-spread",
+        "--ema200-max-spread", "--ema200-max-trades-per-day", "--ema200-window1-hour", "--ema200-window2-hour",
         "--h1m1-max-spread", "--h1m1-max-recovery-levels", "--h1m1-max-volume",
         "--h1m1-max-cumulative-loss"
     };
@@ -138,8 +149,9 @@ public static class BacktestArguments
             case "iquank-ha-experimental": strategy = BacktestStrategyKind.IquankHaExperimental; break;
             case "pcm-experimental": strategy = BacktestStrategyKind.PcmExperimental; break;
             case "donchian-experimental": strategy = BacktestStrategyKind.DonchianExperimental; break;
+            case "ema200-killzone-experimental": strategy = BacktestStrategyKind.Ema200KillzoneExperimental; break;
             case "h1m1-ca-experimental": strategy = BacktestStrategyKind.H1m1CaExperimental; break;
-            default: return "--strategy must be none, plumbing-test, pcm-experimental, donchian-experimental or h1m1-ca-experimental. Costurada is not available.";
+            default: return "--strategy must be none, plumbing-test, pcm-experimental, donchian-experimental, h1m1-ca-experimental or ema200-killzone-experimental. Costurada is not available.";
         }
 
         var stopTicks = 0;
@@ -288,6 +300,49 @@ public static class BacktestArguments
             return "--don-max-spread applies only to --strategy donchian-experimental.";
         }
 
+        Ema200KillzoneExperimentalOptions? ema200 = null;
+        var ema200OptionNames = new[]
+            { "--ema200-max-spread", "--ema200-max-trades-per-day", "--ema200-window1-hour", "--ema200-window2-hour" };
+        if (strategy == BacktestStrategyKind.Ema200KillzoneExperimental)
+        {
+            decimal? ema200MaxSpread = null;
+            error = ParseOptionalNonNegative(values, "--ema200-max-spread", out ema200MaxSpread);
+            if (error is not null)
+                return error;
+            var maxTradesPerDay = 10;
+            if (values.TryGetValue("--ema200-max-trades-per-day", out var rawMaxTrades))
+            {
+                error = ParsePositiveInt(rawMaxTrades, "--ema200-max-trades-per-day", out maxTradesPerDay);
+                if (error is not null)
+                    return error;
+            }
+            var window1Hour = 8;
+            if (values.TryGetValue("--ema200-window1-hour", out var rawWindow1))
+            {
+                error = ParseNonNegativeInt(rawWindow1, "--ema200-window1-hour", out window1Hour);
+                if (error is not null)
+                    return error;
+            }
+            var window2Hour = 15;
+            if (values.TryGetValue("--ema200-window2-hour", out var rawWindow2))
+            {
+                error = ParseNonNegativeInt(rawWindow2, "--ema200-window2-hour", out window2Hour);
+                if (error is not null)
+                    return error;
+            }
+            ema200 = new Ema200KillzoneExperimentalOptions(
+                FirstWindowStartHour: window1Hour,
+                SecondWindowStartHour: window2Hour,
+                MaxTradesPerDay: maxTradesPerDay,
+                MaximumSpread: ema200MaxSpread);
+            if (!ema200.IsValid)
+                return "EMA200 killzone options are inconsistent: window hours must be 0-23.";
+        }
+        else if (ema200OptionNames.Any(values.ContainsKey))
+        {
+            return "EMA200 killzone options apply only to --strategy ema200-killzone-experimental.";
+        }
+
         H1m1CaExperimentalOptions? h1m1 = null;
         var h1m1OptionNames = new[]
             { "--h1m1-max-spread", "--h1m1-max-recovery-levels", "--h1m1-max-volume", "--h1m1-max-cumulative-loss" };
@@ -340,7 +395,7 @@ public static class BacktestArguments
         options = new BacktestRunOptions(
             iquank, values["--ticks"], values["--spec"], timeframeName, timeframe, strategy,
             stopTicks, targetTicks, slippage, commission,
-            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian, h1m1);
+            flags.Contains("--tick-exits"), tradesOut, flags.Contains("--overwrite"), pcm, donchian, ema200, h1m1);
         return null;
     }
 

@@ -135,6 +135,9 @@ public static class BacktestCommand
         var donchian = options.Strategy == BacktestStrategyKind.DonchianExperimental
             ? new DonchianExperimentalStrategy(options.Donchian)
             : null;
+        var ema200 = options.Strategy == BacktestStrategyKind.Ema200KillzoneExperimental
+            ? new Ema200KillzoneExperimentalStrategy(options.Ema200Killzone)
+            : null;
         var h1m1 = options.Strategy == BacktestStrategyKind.H1m1CaExperimental
             ? new H1m1CaExperimentalStrategy(options.H1m1)
             : null;
@@ -148,6 +151,7 @@ public static class BacktestCommand
                 : pcm is not null ? pcm.Decide(candle, spec, open, lastQuote!)
                 : iquank is not null ? iquank.Decide(candle, spec, open, lastQuote!)
                 : donchian is not null ? donchian.Decide(candle, spec, open, lastQuote!)
+                : ema200 is not null ? ema200.Decide(candle, spec, open, lastQuote!)
                 : h1m1 is not null ? h1m1.Decide(candle, spec, open, lastQuote!)
                 : PlumbingTestStrategy.NoTrade(spec, candle, "STRATEGY_NONE"));
         }
@@ -208,6 +212,9 @@ public static class BacktestCommand
         if (options.Strategy == BacktestStrategyKind.DonchianExperimental)
             await output.WriteLineAsync("donchian-experimental is a backtest measurement only; it is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
                 .ConfigureAwait(false);
+        if (options.Strategy == BacktestStrategyKind.Ema200KillzoneExperimental)
+            await output.WriteLineAsync("ema200-killzone-experimental reconstructs the audited BAKOME rule for backtest measurement only; it is not the original EA, is not wired to order execution and its results say nothing about profitability until validated on the owner's broker data.")
+                .ConfigureAwait(false);
         if (result.OpenPosition is not null)
             await output.WriteLineAsync("The position still open at the end is not counted in the results.").ConfigureAwait(false);
     }
@@ -218,6 +225,7 @@ public static class BacktestCommand
         BacktestStrategyKind.PcmExperimental => "pcm-experimental",
         BacktestStrategyKind.IquankHaExperimental => "iquank-ha-experimental",
         BacktestStrategyKind.DonchianExperimental => "donchian-experimental",
+        BacktestStrategyKind.Ema200KillzoneExperimental => "ema200-killzone-experimental",
         BacktestStrategyKind.H1m1CaExperimental => "h1m1-ca-experimental",
         _ => "none"
     };
