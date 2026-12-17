@@ -1,5 +1,7 @@
 # GOLD ENGINE
 
+**English** · [Português (Brasil)](README.pt-BR.md)
+
 Advanced algorithmic trading research engine for Forex, initially focused on XAUUSD, built with C#/.NET.
 
 ## Objectives
