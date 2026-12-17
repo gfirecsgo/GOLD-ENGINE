@@ -11,6 +11,33 @@ Advanced algorithmic trading research engine for Forex, initially focused on XAU
 ## Safety status
 **Research / simulation only. Live order execution is disabled and out of scope until explicitly authorized.** No real-account credentials or trading secrets belong in this repository.
 
+
+## Final laboratory scoreboard (2026-12-17) — tests closed
+
+On 2026-12-17 the owner closed all robot strategy tests and opened this
+repository publicly to see if anyone wants to help. Every strategy below was
+judged on six months of real Hantec ticks (2026-06-15..2026-12-12), lot 0.01,
+with criteria defined **before** each result: a hypothesis only stayed alive
+with positive net profit **and** maximum drawdown smaller than that profit.
+None passed. This is a laboratory record, not a product, not investment
+advice, and not a promise of profit. Nothing here is wired to demo or live
+orders.
+
+| Strategy | Result (6 months) | Verdict |
+|---|---|---|
+| PCM breakout (cycle 15) | +188.72 USD, PF 1.05, DD 289.94 | Inconclusive — margin dies with real costs |
+| PCM fade (cycle 10) | -108.63 USD, PF 0.98 | Closed |
+| Donchian 40 + EMA 50/200 | +137.53 USD, PF 1.05, DD 318.52 | Inconclusive — DD larger than profit |
+| H1M1 reconstruction (PR #56) | +87.02 USD, PF 1.12, DD 206.85 | Closed — DD 2.4x profit |
+| Grid/martingale (PR #55) | 1,000 USD bankroll broke by stop-out in 2-3 days, both variants | Closed for that bankroll |
+| IQUANK Heikin Ashi + RSI/ATR/ADX (PR #57) | -10.52 USD, PF 0.89, 18 trades | Closed |
+| BAKOME audited rule: EMA200 H4 killzone (PR #60) | -37.97 USD, PF 0.98, DD 330.45, 389 trades | Closed — gross +13.09, spread alone cost 43.28 |
+
+Help wanted: see the open issues. Contributions follow
+`docs/VALIDATION_PROTOCOL.md`: criteria before the test, walk-forward,
+parameter sensitivity, block bootstrap. No parameter hunting on an
+already-seen period, no compiled black-box EAs, no affiliate broker locks.
+
 ## Current assumptions
 - Instrument scope: Forex; symbol on the owner's Hantec demo is `XAUUSD` (verified 2026-12-12, no `m` suffix).
 - Broker/platform target: Hantec Markets via MetaTrader 5.
